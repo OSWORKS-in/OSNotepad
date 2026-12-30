@@ -379,6 +379,11 @@ and the Windows and macOS installers.
 - **A still bar, and space above the title** (26 December 2026, DT-82 to DT-86): the first try in the desktop window showed
   the bar moving a little on every page change, and the note's title too close to the formatting bar. Both are fixed. The
   checks ran in Chrome and in WebKitGTK 2.50, the engine of the Linux window, but not yet in the installed app.
+- **OSNotepad goes on when its backend stops** (30 December 2026, DT-90 to DT-97): on a Mac, OSNotepad closed with "The
+  OSNotepad backend stopped unexpectedly (exit status: 0)". What stopped it there is not known. From 0.7.1 the window starts
+  the backend again, the open page connects to it, and the log says why it stopped. The page was tested with the real backend
+  in Chrome and WebKitGTK 2.50, and the installed app in a Debian 12 container. The tests of the Windows and macOS packages
+  run with the next builds on GitHub.
 
 The browser tests used real mouse and keyboard events in Chrome on Linux. The package tests ran in Debian 13 containers
 (`debian:trixie-slim`). **Not tested:** dragging in the installed desktop window, touch screens, and the Windows and macOS
@@ -475,3 +480,11 @@ apps. The names "Windows" and "macOS" were checked only with test data.
 | DT-87 | Build the installers and look at the file names | All in small letters, the same as the package: `osnotepad_0.7.0_amd64.deb`, `osnotepad_0.7.0_x64-setup.exe`, `osnotepad_0.7.0_aarch64.pkg` and `osnotepad_0.7.0_x64.pkg`. The app is still shown as OSNotepad | A real .deb build on Debian 12. Windows and macOS: the scripts read only | **Pass** on Linux: the file has the new name, and the package inside is `osnotepad` 0.7.0. **Not run** on Windows and macOS; the next build on GitHub shows it. |
 | DT-88 | Open Notes as an Admin, on an install registered with a verified email | The registered Admin's name has the blue tick in the list, under the title of the open note, after "by …", and in Details → Info. Nobody else's name has it. Without a registration there is no tick | Automatic tests; also in Chrome and WebKitGTK, 720 to 1920 wide, light and dark, with a very long name | **Pass.** A long name is cut with "…" and the tick stays visible. History shows names without a tick: it keeps only the name as text. |
 | DT-89 | In the list, click the tick, then drag a note by its tick | The click opens the note. The note moves, and its order is kept | A real mouse click and drag in Chrome; the click also in WebKitGTK | **Pass.** |
+| DT-90 | Type in an open note while the backend is stopped: by a stop signal, by force, or because its connection to the window closed | A new backend starts by itself. The note stays open, the person stays signed in, and the text is saved | In Chrome and WebKitGTK, with the backend of the package and a stand-in for the window | **Pass.** The new backend answered after about 0.6 to 3 seconds. Before the fix, the page sometimes loaded again and lost the last text: the old backend took up to 16 seconds to stop. It now takes about 1 second. |
+| DT-91 | The same with a new note that was not saved yet | The text stays, and the note is saved once | As for DT-90 | **Pass.** |
+| DT-92 | Stop the backend on the first-start page, and click a link while it is away | The page is left as it is and works afterwards. After the click, the app page opens again | As for DT-90 | **Pass.** |
+| DT-93 | Make one part of the backend fail again and again | The backend gives up, a new one takes its place, and the text is kept | As for DT-90 | **Pass.** It ends with exit status 1; before, it looked like a normal stop (0). |
+| DT-94 | Read `notepad.log` after each stop | It says why the backend stopped, and how the one before ended. Closing the window writes nothing. No note text, name or token is in it | As for DT-90, and automatic tests | **Pass.** |
+| DT-95 | After a restart, open the app's address in another program, or use the first launch key again | Refused, as before | As for DT-90, and automatic tests | **Pass.** |
+| DT-96 | Install the package, open OSNotepad, and stop its backend by a stop signal and by force | The same window stays open and gets a new backend on the same port | The .deb in a Debian 12 container without internet, on GTK's virtual screen. Windows and macOS: `scripts/test-windows-install.ps1` and `scripts/test-macos-install.sh` | **Pass** on Linux. **Not run** on Windows and macOS; the next builds on GitHub run them. |
+| DT-97 | Stop the backend a fourth time within 5 minutes | OSNotepad does not start it again. It shows the error, and that saved notes are safe | As for DT-96 | **Pass** on Linux. **Not run** on Windows and macOS. The Windows script does not test this. |

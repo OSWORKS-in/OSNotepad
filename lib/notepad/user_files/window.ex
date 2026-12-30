@@ -34,6 +34,9 @@ defmodule Notepad.UserFiles.Window do
 
   @impl true
   def init(nil) do
+    # Subscribing links us to the link's registry. When the window is gone,
+    # Notepad.Desktop stops the backend; failing here too would look like a crash.
+    Process.flag(:trap_exit, true)
     :ok = ElixirKit.PubSub.subscribe("files-done")
     {:ok, %{next: 1, waiting: %{}}}
   end

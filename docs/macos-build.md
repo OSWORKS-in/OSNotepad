@@ -19,8 +19,9 @@ There are two ways to build it. Both give the same file.
    **notepad-macos-apple-silicon** (or **notepad-macos-intel**) under *Artifacts*. It is a zip that holds the `.pkg`.
 
 The workflow (`.github/workflows/macos.yml`) only runs when started this way. It runs the same script as below on a
-GitHub-hosted Mac (macOS 15). Its Erlang/OTP comes from `erlef/otp_builds`, which links OpenSSL into the VM, so the app
-does not need Homebrew or anything else on the Mac it is installed on.
+GitHub-hosted Mac (macOS 15), then installs the package there and tests that OSNotepad goes on when its backend stops
+(`scripts/test-macos-install.sh`, which refuses to run on any other Mac). Its Erlang/OTP comes from `erlef/otp_builds`,
+which links OpenSSL into the VM, so the app does not need Homebrew or anything else on the Mac it is installed on.
 
 macOS minutes on GitHub are free for public repositories; for private ones they count about ten times Linux minutes.
 
@@ -144,8 +145,11 @@ On GitHub, the certificate and passwords go into repository secrets. This is not
 
 ## 6. Status
 
-The macOS package has not been installed on a Mac yet. The Elixir code paths for macOS (volumes, data folder) have unit
-tests, and the Rust code is type-checked for macOS. The installer's scripts ran in a Linux container, with stand-ins for the
-commands that only a Mac has. The full package is proven only by running the GitHub workflow, or the script on a Mac, and
-then installing it. Before a release, check on a Mac with two users that the second user can use the app but cannot open the
-data folder. The acceptance tests in `docs/acceptance-tests.md` were run on Debian, not on macOS.
+A package built on GitHub was installed and used on a real Mac. Its backend stopped there once, for a reason that is not known.
+From 0.7.1 OSNotepad starts its backend again and writes the reason to
+`/Library/Application Support/OSNotepad/logs/notepad.log`. The GitHub workflow tests this with the installed package, but it
+cannot sign in or type in a note: check that on a Mac.
+
+The Elixir code paths for macOS (volumes, data folder) have unit tests, and the Rust code is type-checked for macOS. Before a
+release, check on a Mac with two users that the second user can use the app but cannot open the data folder. The acceptance
+tests in `docs/acceptance-tests.md` were run on Debian, not on macOS.

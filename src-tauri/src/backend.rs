@@ -23,15 +23,21 @@ pub enum Backend {
 
 impl Backend {
     /// Starts the backend, which then connects to `pubsub_url` and proves itself
-    /// with `token`. On Windows this waits for the service, so it must not be
-    /// called on the main thread.
-    pub fn start(app: &AppHandle, pubsub_url: String, token: &str) -> Result<Backend, String> {
+    /// with `token`. It listens on `port` (0 for any free one). On Windows this
+    /// waits for the service, so it must not be called on the main thread.
+    pub fn start(
+        app: &AppHandle,
+        pubsub_url: String,
+        token: &str,
+        port: u16,
+    ) -> Result<Backend, String> {
         #[cfg(windows)]
         if !cfg!(debug_assertions) {
             let _ = app;
             let request = Request {
                 pubsub_url,
                 token: token.into(),
+                port,
             };
             return Connection::open(&request, crate::STARTUP_TIMEOUT).map(Backend::Service);
         }
@@ -39,6 +45,7 @@ impl Backend {
         command(app)
             .env("ELIXIRKIT_PUBSUB", pubsub_url)
             .env("NOTEPAD_LAUNCH_TOKEN", token)
+            .env("PORT", port.to_string())
             .spawn()
             .map(Backend::Child)
             .map_err(|e| e.to_string())
@@ -104,8 +111,6 @@ fn command(app: &AppHandle) -> Command {
     }
 
     let mut command = elixirkit::mix("phx.server", &[]);
-    command
-        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
-        .env("PORT", "0");
+    command.current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
     command
 }

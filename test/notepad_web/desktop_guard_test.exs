@@ -42,7 +42,7 @@ defmodule NotepadWeb.DesktopGuardTest do
     assert {:halt, _} =
              NotepadWeb.UserAuth.on_mount(:require_user, %{}, %{"user_token" => token}, socket)
 
-    window = %{"user_token" => token, DesktopGuard.session_key() => DesktopGuard.boot_id()}
+    window = %{"user_token" => token, DesktopGuard.session_key() => DesktopGuard.window_id()}
     assert {:cont, _} = NotepadWeb.UserAuth.on_mount(:require_user, %{}, window, socket)
   end
 
@@ -58,10 +58,38 @@ defmodule NotepadWeb.DesktopGuardTest do
     refute DesktopGuard.consume_token("short")
   end
 
-  test "only a session made by this run's token counts as the window" do
+  test "only a session made by this window's token counts as the window" do
     refute DesktopGuard.window_session?(%{})
-    refute DesktopGuard.window_session?(%{"desktop" => "an old boot id"})
-    assert DesktopGuard.window_session?(%{"desktop" => DesktopGuard.boot_id()})
+    refute DesktopGuard.window_session?(%{"desktop" => "another window's id"})
+    assert DesktopGuard.window_session?(%{"desktop" => DesktopGuard.window_id()})
+  end
+
+  # setup/0 runs again in a new backend: the same token means the same window.
+  test "a backend that was started again still knows its window, and no other" do
+    window = %{"desktop" => DesktopGuard.window_id()}
+
+    DesktopGuard.setup()
+    assert DesktopGuard.window_session?(window)
+
+    Application.put_env(:notepad, :launch_token, String.duplicate("n", 43))
+    DesktopGuard.setup()
+    refute DesktopGuard.window_session?(window)
+  end
+
+  test "without a token, each run has an id that nobody knows" do
+    Application.delete_env(:notepad, :launch_token)
+    DesktopGuard.setup()
+    window = %{"desktop" => DesktopGuard.window_id()}
+
+    DesktopGuard.setup()
+    refute DesktopGuard.window_session?(window)
+  end
+
+  test "once the window is back, the token is worth nothing" do
+    DesktopGuard.setup()
+    refute DesktopGuard.window_session?(%{"desktop" => "another window's id"})
+    assert DesktopGuard.window_session?(%{"desktop" => DesktopGuard.window_id()})
+    refute DesktopGuard.consume_token(@token)
   end
 
   test "live connections are only accepted from our own origin" do

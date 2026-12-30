@@ -11,6 +11,9 @@
 //!    listens on and our token (so no other program can redirect the window);
 //! 5. opens `http://127.0.0.1:<port>/desktop/auth?t=<token>`.
 //!
+//! When the backend stops by itself, it is started again on the same port with a new
+//! channel and the same token, and the open page connects again (restart.rs).
+//!
 //! Closing the window first waits until the open note is saved (closing.rs).
 //! Then it asks the backend to stop ("shutdown"), waits a few seconds, and only
 //! then kills it.
@@ -25,28 +28,35 @@ mod closing;
 #[cfg(any(windows, test))]
 mod files;
 mod folders;
+mod restart;
 
+use std::io;
+use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use elixirkit::PubSub;
 use serde::Deserialize;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use backend::Backend;
+use restart::Restarts;
 
 const WINDOW: &str = "main";
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 
-/// State shared by the window, the PubSub callback and the watcher thread.
+/// State shared by the window, the channel's callbacks and the watcher thread.
 struct Shell {
-    pubsub: elixirkit::PubSub,
-    token: String,
+    /// The channel to the running backend, once it is ready. A message sent before
+    /// that would wait for a connection that may never come.
+    link: Mutex<Option<PubSub>>,
     backend: Mutex<Option<Backend>>,
-    /// The backend's port once it said "ready" (0 before).
+    /// The port of the page: 0 before the first "ready". It stays while the backend
+    /// is started again, because the page may still have text to save.
     port: AtomicU16,
     stopping: AtomicBool,
     /// The user closed the window and the page is still saving.
@@ -70,12 +80,8 @@ fn main() {
         std::env::set_var("WEBKIT_SKIA_ENABLE_CPU_RENDERING", "1");
     }
 
-    let pubsub =
-        elixirkit::PubSub::listen("tcp://127.0.0.1:0").expect("cannot open the backend channel");
-
     let shell = Arc::new(Shell {
-        pubsub,
-        token: launch_token(),
+        link: Mutex::new(None),
         backend: Mutex::new(None),
         port: AtomicU16::new(0),
         stopping: AtomicBool::new(false),
@@ -242,38 +248,178 @@ fn allowed_url(url: &Url, port: u16) -> bool {
 }
 
 fn start_backend(app: &AppHandle, shell: &Arc<Shell>) {
-    {
-        let app = app.clone();
-        let shell_ref = shell.clone();
-        shell
-            .pubsub
-            .subscribe("ready", move |payload| on_ready(&app, &shell_ref, payload));
-    }
-
-    #[cfg(windows)]
-    {
-        let shell_ref = shell.clone();
-        shell
-            .pubsub
-            .subscribe("files", move |payload| on_files(&shell_ref, payload));
-    }
-
     let app = app.clone();
     let shell = shell.clone();
     thread::Builder::new()
         .name("backend-watch".into())
-        .spawn(move || {
-            if launch(&app, &shell) {
-                watch_backend(&app, &shell);
-            }
-        })
+        .spawn(move || keep_running(&app, &shell))
         .expect("cannot start the watcher thread");
+}
+
+/// Starts the backend, and starts it again when it stops by itself (restart.rs).
+/// Ends when the window is closed, or with an error message.
+fn keep_running(app: &AppHandle, shell: &Arc<Shell>) {
+    let mut restarts = Restarts::default();
+    let mut token = launch_token();
+    let mut port = 0;
+    // How the backend before this one ended.
+    let mut before = None;
+
+    while let Some(end) = run_backend(app, shell, &token, port, before.as_deref()) {
+        eprintln!("osnotepad: the backend stopped ({})", end.how);
+        let Some(next) = restarts.next(Instant::now(), end.port) else {
+            fail(
+                app,
+                shell,
+                format!(
+                    "The OSNotepad backend stopped unexpectedly ({}).\n\nPlease start OSNotepad again. Notes that were saved are safe.",
+                    end.how
+                ),
+            );
+            return;
+        };
+        port = next;
+        if port == 0 {
+            // The page may have sent its cookie to whoever has its port now. With
+            // a new token, that cookie is worth nothing to the new backend.
+            token = launch_token();
+        }
+        before = Some(end.how);
+    }
+}
+
+/// How a backend ended by itself.
+struct End {
+    how: String,
+    /// The port it had, if it was ever ready.
+    port: Option<u16>,
+}
+
+/// Runs one backend until it ends. Returns `None` when there is nothing more to do:
+/// the window is closing, or an error is shown.
+fn run_backend(
+    app: &AppHandle,
+    shell: &Arc<Shell>,
+    token: &str,
+    port: u16,
+    before: Option<&str>,
+) -> Option<End> {
+    let (link, ready) = match open_link(token) {
+        Ok(opened) => opened,
+        Err(error) => {
+            fail(app, shell, could_not_start(&error.to_string()));
+            return None;
+        }
+    };
+    if !launch(app, shell, &link, token, port) {
+        return None;
+    }
+
+    let started = Instant::now();
+    let mut ready_port = None;
+    loop {
+        // Only its first "ready" counts.
+        if let Ok(port) = ready.recv_timeout(Duration::from_millis(250)) {
+            if ready_port.is_none() {
+                ready_port = Some(port);
+                on_ready(app, shell, &link, port, token, before);
+            }
+        }
+
+        if shell.stopping.load(Ordering::SeqCst) {
+            return None;
+        }
+
+        let ended = shell
+            .backend
+            .lock()
+            .unwrap()
+            .as_mut()
+            .and_then(Backend::ended);
+
+        if let Some(how) = ended {
+            *shell.link.lock().unwrap() = None;
+            if ready_port.is_none() {
+                close_link(&link);
+            }
+            return Some(End {
+                how,
+                port: ready_port,
+            });
+        }
+
+        if ready_port.is_none() && started.elapsed() > STARTUP_TIMEOUT {
+            fail(
+                app,
+                shell,
+                format!(
+                    "The OSNotepad backend did not start within {} seconds.\n\nPlease start OSNotepad again.",
+                    STARTUP_TIMEOUT.as_secs()
+                ),
+            );
+            return None;
+        }
+    }
+}
+
+/// Opens a channel for one backend: ElixirKit's accepts only one connection in its
+/// life. The receiver gets the backend's port when it is ready.
+fn open_link(token: &str) -> io::Result<(PubSub, mpsc::Receiver<u16>)> {
+    let link = PubSub::listen("tcp://127.0.0.1:0")?;
+    let (sender, receiver) = mpsc::channel();
+    // Our own backend is at the other end of this channel.
+    let proved = Arc::new(AtomicBool::new(false));
+
+    #[cfg(windows)]
+    {
+        let (answers, proved) = (link.clone(), proved.clone());
+        link.subscribe("files", move |payload| {
+            if proved.load(Ordering::SeqCst) {
+                on_files(&answers, payload);
+            } else {
+                eprintln!("osnotepad: ignored a \"files\" message before \"ready\"");
+            }
+        });
+    }
+
+    let token = token.to_owned();
+    link.subscribe("ready", move |payload| {
+        if let Some(port) = proved_port(payload, &token) {
+            proved.store(true, Ordering::SeqCst);
+            let _ = sender.send(port);
+        }
+    });
+    Ok((link, receiver))
+}
+
+/// Ends a channel that its backend never used: it would wait for a connection for
+/// as long as the window is open.
+fn close_link(link: &PubSub) {
+    let url = link.url();
+    if let Some(Ok(address)) = url.strip_prefix("tcp://").map(str::parse) {
+        let _ = TcpStream::connect_timeout(&address, Duration::from_secs(1));
+    }
+}
+
+/// The port in a "ready" message. Only believed when it also carries our launch
+/// token: another local program could have reached our channel first, and must not
+/// be able to point the window at its own server.
+fn proved_port(payload: &[u8], token: &str) -> Option<u16> {
+    let Ok(ready) = serde_json::from_slice::<Ready>(payload) else {
+        eprintln!("osnotepad: ignored a malformed \"ready\" message");
+        return None;
+    };
+    if ready.port == 0 || !same_secret(ready.token.as_bytes(), token.as_bytes()) {
+        eprintln!("osnotepad: ignored a \"ready\" message without our launch token");
+        return None;
+    }
+    Some(ready.port)
 }
 
 /// Starts the backend. Returns false when it did not start, or when the window was
 /// closed while it was starting.
-fn launch(app: &AppHandle, shell: &Shell) -> bool {
-    match Backend::start(app, shell.pubsub.url(), &shell.token) {
+fn launch(app: &AppHandle, shell: &Shell, link: &PubSub, token: &str, port: u16) -> bool {
+    match Backend::start(app, link.url(), token, port) {
         Ok(backend) => {
             let mut guard = shell.backend.lock().unwrap();
             // Looked at while `backend` is locked, so either `stop_backend` finds
@@ -286,106 +432,58 @@ fn launch(app: &AppHandle, shell: &Shell) -> bool {
             true
         }
         Err(error) => {
-            fail(
-                app,
-                shell,
-                format!("The OSNotepad backend could not be started.\n\n{error}"),
-            );
+            fail(app, shell, could_not_start(&error));
             false
         }
     }
 }
 
-/// The backend needs a file or folder of the person at the window. Only answered
-/// once "ready" has proved that it is our backend.
+fn could_not_start(error: &str) -> String {
+    format!("The OSNotepad backend could not be started.\n\n{error}")
+}
+
+/// The backend needs a file or folder of the person at the window.
 #[cfg(windows)]
-fn on_files(shell: &Arc<Shell>, payload: &[u8]) {
-    if shell.port.load(Ordering::SeqCst) == 0 {
-        eprintln!("osnotepad: ignored a \"files\" message before \"ready\"");
-        return;
-    }
-    let (shell, payload) = (shell.clone(), payload.to_vec());
+fn on_files(link: &PubSub, payload: &[u8]) {
+    // The answer goes to the backend that asked, not to one started after it.
+    let (link, payload) = (link.clone(), payload.to_vec());
     // On its own thread: copying a backup takes a while, and other messages must
     // not wait for it.
     thread::spawn(move || match files::answer(&payload) {
         Some(answer) => {
-            let _ = shell.pubsub.broadcast("files-done", &answer);
+            let _ = link.broadcast("files-done", &answer);
         }
         None => eprintln!("osnotepad: ignored a malformed \"files\" message"),
     });
 }
 
-/// The backend says it listens on `port`. Only believed when it also carries
-/// our launch token: another local program could have reached our PubSub port
-/// first, and must not be able to point the window at its own server.
-fn on_ready(app: &AppHandle, shell: &Shell, payload: &[u8]) {
-    let Ok(ready) = serde_json::from_slice::<Ready>(payload) else {
-        eprintln!("osnotepad: ignored a malformed \"ready\" message");
+/// Our backend listens on `port`: shows its page. After a restart (`before` says how
+/// the last backend ended) an open page on the same port is left alone. It connects
+/// again by itself, and text that was not saved yet is still in it.
+fn on_ready(
+    app: &AppHandle,
+    shell: &Shell,
+    link: &PubSub,
+    port: u16,
+    token: &str,
+    before: Option<&str>,
+) {
+    let same_port = shell.port.swap(port, Ordering::SeqCst) == port;
+    *shell.link.lock().unwrap() = Some(link.clone());
+
+    if let Some(how) = before {
+        let _ = link.broadcast("restarted", format!("restarted {how}").as_bytes());
+    }
+
+    let Some(window) = app.get_webview_window(WINDOW) else {
         return;
     };
-
-    if ready.port == 0 || !same_secret(ready.token.as_bytes(), shell.token.as_bytes()) {
-        eprintln!("osnotepad: ignored a \"ready\" message without our launch token");
+    if same_port && closing::page_is_open(&window) {
         return;
     }
-
-    if shell
-        .port
-        .compare_exchange(0, ready.port, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return;
-    }
-
-    let url = format!(
-        "http://127.0.0.1:{}/desktop/auth?t={}",
-        ready.port, shell.token
-    );
-    if let Some(window) = app.get_webview_window(WINDOW) {
-        if let Err(error) = window.navigate(url.parse().expect("valid URL")) {
-            eprintln!("osnotepad: could not open the app page: {error}");
-        }
-    }
-}
-
-/// Watches for the backend stopping on its own or never becoming ready.
-fn watch_backend(app: &AppHandle, shell: &Shell) {
-    let started = Instant::now();
-
-    loop {
-        thread::sleep(Duration::from_millis(250));
-
-        if shell.stopping.load(Ordering::SeqCst) {
-            return;
-        }
-
-        let ended = shell
-            .backend
-            .lock()
-            .unwrap()
-            .as_mut()
-            .and_then(Backend::ended);
-
-        if let Some(status) = ended {
-            fail(
-                app,
-                shell,
-                format!("The OSNotepad backend stopped unexpectedly ({status}).\n\nPlease start OSNotepad again."),
-            );
-            return;
-        }
-
-        if shell.port.load(Ordering::SeqCst) == 0 && started.elapsed() > STARTUP_TIMEOUT {
-            fail(
-                app,
-                shell,
-                format!(
-                    "The OSNotepad backend did not start within {} seconds.\n\nPlease start OSNotepad again.",
-                    STARTUP_TIMEOUT.as_secs()
-                ),
-            );
-            return;
-        }
+    let url = format!("http://127.0.0.1:{port}/desktop/auth?t={token}");
+    if let Err(error) = window.navigate(url.parse().expect("valid URL")) {
+        eprintln!("osnotepad: could not open the app page: {error}");
     }
 }
 
@@ -413,10 +511,9 @@ fn fail(app: &AppHandle, shell: &Shell, message: String) {
 fn stop_backend(shell: &Shell) {
     shell.stopping.store(true, Ordering::SeqCst);
 
-    // Before "ready" the channel may not be connected and a broadcast would
-    // wait for it forever.
-    if shell.port.load(Ordering::SeqCst) != 0 {
-        let _ = shell.pubsub.broadcast("shutdown", b"shutdown");
+    let link = shell.link.lock().unwrap().clone();
+    if let Some(link) = link {
+        let _ = link.broadcast("shutdown", b"shutdown");
     }
 
     let deadline = Instant::now() + SHUTDOWN_GRACE;
@@ -466,6 +563,29 @@ mod tests {
             .bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
         assert_ne!(a, launch_token());
+    }
+
+    #[test]
+    fn a_backend_is_believed_only_with_our_token() {
+        let port = |text: &str| proved_port(text.as_bytes(), "secret");
+        assert_eq!(port(r#"{"port":4100,"token":"secret"}"#), Some(4100));
+        assert_eq!(port(r#"{"port":4100,"token":"other"}"#), None);
+        assert_eq!(port(r#"{"port":4100}"#), None);
+        assert_eq!(port(r#"{"port":0,"token":"secret"}"#), None);
+        assert_eq!(port("ready"), None);
+    }
+
+    #[test]
+    fn a_channel_that_was_never_used_can_be_closed() {
+        let link = PubSub::listen("tcp://127.0.0.1:0").unwrap();
+        close_link(&link);
+        // Waits only until the channel has seen it.
+        assert!(
+            link.broadcast("shutdown", b"shutdown").is_err() || {
+                link.wait();
+                link.broadcast("shutdown", b"shutdown").is_err()
+            }
+        );
     }
 
     #[test]

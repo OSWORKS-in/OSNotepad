@@ -5,10 +5,13 @@ defmodule NotepadWeb.DesktopController do
   alias NotepadWeb.DesktopGuard
 
   def auth(conn, params) do
-    if not DesktopGuard.enabled?() or DesktopGuard.consume_token(params["t"]) do
+    # A window that already has its session may come here again after the backend
+    # was started again.
+    if DesktopGuard.window_session?(get_session(conn)) or
+         DesktopGuard.consume_token(params["t"]) do
       conn
       |> configure_session(renew: true)
-      |> put_session(DesktopGuard.session_key(), DesktopGuard.boot_id())
+      |> put_session(DesktopGuard.session_key(), DesktopGuard.window_id())
       |> redirect(to: ~p"/")
     else
       conn

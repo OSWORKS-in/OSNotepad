@@ -14,6 +14,9 @@ defmodule Notepad.Application do
     # Migrations run on start only inside a release (the installed app).
     if System.get_env("RELEASE_NAME"), do: Notepad.Repo.migrate()
 
+    # Set by the desktop window that started this backend.
+    window = System.get_env("ELIXIRKIT_PUBSUB")
+
     children = [
       NotepadWeb.Telemetry,
       Notepad.Repo,
@@ -24,17 +27,39 @@ defmodule Notepad.Application do
       # Emails a recovery key still owed, at start and every 5 minutes (CR-C4).
       Notepad.Registration.Outbox,
       # Talks to the Tauri shell when started from it; does nothing otherwise.
-      {ElixirKit.PubSub,
-       connect: System.get_env("ELIXIRKIT_PUBSUB") || :ignore, on_exit: fn -> System.stop() end},
+      # No `on_exit` here: it would also run when this supervisor gives up, and
+      # make that look like a normal stop. Notepad.Desktop watches the link.
+      {ElixirKit.PubSub, connect: window || :ignore},
       # Asks the window for the person's files on Windows; not needed elsewhere.
       Notepad.UserFiles.Window,
       NotepadWeb.Endpoint,
       # Last, so the endpoint is already listening when the shell hears "ready".
-      Notepad.Desktop
+      {Notepad.Desktop, window?: window != nil}
     ]
 
     opts = [strategy: :one_for_one, name: Notepad.Supervisor]
-    Supervisor.start_link(children, opts)
+
+    with {:ok, pid} <- Supervisor.start_link(children, opts) do
+      {:ok, pid, %{window?: window != nil, supervisor: pid}}
+    end
+  end
+
+  # Runs when the backend is asked to stop, and also after it failed. Only then is
+  # the supervisor already gone.
+  @impl true
+  def prep_stop(state) do
+    cond do
+      not state.window? or Notepad.Desktop.stopping?() ->
+        :ok
+
+      Process.alive?(state.supervisor) ->
+        Logger.warning("the backend stops: the system or another program told it to")
+
+      true ->
+        Logger.error("the backend gave up: a part of it kept failing (see the lines above)")
+    end
+
+    state
   end
 
   @impl true

@@ -50,7 +50,7 @@ defmodule NotepadWeb.PasswordControllerTest do
       private: %{lifecycle: %Phoenix.LiveView.Lifecycle{}}
     }
 
-    session = %{"user_token" => token, DesktopGuard.session_key() => DesktopGuard.boot_id()}
+    session = %{"user_token" => token, DesktopGuard.session_key() => DesktopGuard.window_id()}
 
     assert {:halt, %{redirected: {:redirect, %{to: "/choose-password"}}}} =
              NotepadWeb.UserAuth.on_mount(:require_user, %{}, session, socket)

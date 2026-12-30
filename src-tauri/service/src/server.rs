@@ -187,6 +187,13 @@ impl Server {
         };
         if self.write(pipe, &answer(Ok(()))) {
             self.watch(pipe, &backend);
+            // Told to stop, it ends with 0. Anything else is a problem.
+            if let Some(code) = backend.exit_code().filter(|&code| code != 0) {
+                self.log(&format!(
+                    "{}: the backend ended with exit code {code:#x}",
+                    user.name
+                ));
+            }
         }
         // Here the backend is ended, if it still runs, and then the pipe is closed.
     }
@@ -209,7 +216,7 @@ impl Server {
 
     fn read_request(&self, pipe: &OwnedHandle) -> Option<Request> {
         let mut text = Vec::new();
-        while text.iter().filter(|&&b| b == b'\n').count() < 3 {
+        while text.iter().filter(|&&b| b == b'\n').count() < 4 {
             let mut part = [0u8; MAX_MESSAGE];
             let stop = [self.stop.as_raw_handle()];
             // SAFETY: `part` lives until `overlapped` returns.

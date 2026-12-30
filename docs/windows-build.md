@@ -18,10 +18,10 @@ There are two ways to build it. Both give the same file.
 
 The workflow (`.github/workflows/windows.yml`) only runs when started this way. It runs the same script as below on a
 GitHub-hosted Windows Server 2022 machine. It then runs the tests of the background service (section 4) and tests the
-installer (`scripts/test-windows-install.ps1`): it installs, updates and uninstalls OSNotepad while it is open. It also adds
-a second Windows user, who must not be able to open the data folder, but must be able to use the app, save a backup and
-restore it. If a check fails, the run fails and gives no setup file. The test deletes OSNotepad's data, so it refuses to run
-on any other PC.
+installer (`scripts/test-windows-install.ps1`): it installs, updates and uninstalls OSNotepad while it is open. It ends the
+backend by force, and the same window must get a new one. It also adds a second Windows user, who must not be able to open
+the data folder, but must be able to use the app, save a backup and restore it. If a check fails, the run fails and gives no
+setup file. The test deletes OSNotepad's data, so it refuses to run on any other PC.
 
 ### On a Windows PC
 

@@ -990,6 +990,7 @@ defmodule NotepadWeb.NotesLive do
      |> assign(:note_key, nil)
      |> assign(:note, nil)
      |> assign(:editor_key, nil)
+     |> assign(:shown_editor, shown_editor(socket))
      |> assign(:reloads, 0)
      |> assign(:conflict, nil)
      |> assign(title_error: nil)
@@ -1033,6 +1034,29 @@ defmodule NotepadWeb.NotesLive do
 
     value == "open"
   end
+
+  # After a lost connection the page still shows its editor, maybe with text
+  # that is not saved yet. A key that only this page knows ("new" for a note
+  # made here, "7-r2" after a restore) must then stay, or the editor would be
+  # drawn again from the last save and that text would be lost.
+  defp shown_editor(socket) do
+    with true <- connected?(socket),
+         %{"key" => key, "note" => note} when is_binary(key) and is_binary(note) <-
+           get_connect_params(socket)["editor"],
+         [_, number] <-
+           Regex.run(~r/\A(?:new|[0-9]{1,18})(?:-r([0-9]{1,9}))?\z/, key, capture: [0, 1]) do
+      %{key: key, note: note, reloads: if(number == "", do: 0, else: String.to_integer(number))}
+    else
+      _ -> nil
+    end
+  end
+
+  # The key and the count of the editor the page still shows, if it is on this
+  # note; else a new one.
+  defp editor_for(%{assigns: %{shown_editor: %{note: note} = shown}}, note, _key, count),
+    do: {shown.key, max(shown.reloads, count)}
+
+  defp editor_for(_socket, _note, key, count), do: {key, count}
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -1164,6 +1188,7 @@ defmodule NotepadWeb.NotesLive do
   defp open(socket, :new, _params) do
     n = socket.assigns.reloads + 1
     key = if socket.assigns.editor_key, do: "new-r#{n}", else: "new"
+    {key, n} = editor_for(socket, "", key, n)
 
     {:ok,
      socket
@@ -1175,7 +1200,9 @@ defmodule NotepadWeb.NotesLive do
 
   defp open(socket, :edit, %{"id" => id}) do
     with {:ok, note} <- Notes.get_note(socket.assigns.current_user, id) do
-      {:ok, show_note(socket, note, note.title, to_string(note.id))}
+      id = to_string(note.id)
+      {key, n} = editor_for(socket, id, id, socket.assigns.reloads)
+      {:ok, socket |> assign(:reloads, n) |> show_note(note, note.title, key)}
     end
   end
 
@@ -1187,7 +1214,7 @@ defmodule NotepadWeb.NotesLive do
     |> assign(:page_title, title)
     |> assign(:note, note)
     |> assign(:note_key, if(note.id, do: to_string(note.id), else: "new"))
-    |> assign(:editor_key, editor_key)
+    |> assign(editor_key: editor_key, shown_editor: nil)
     |> assign(:can_edit, note.id == nil or Authz.can?(user, :edit_note, note))
     |> assign(:can_delete, note.id != nil and Authz.can?(user, :delete_note, note))
     |> assign(conflict: nil, title_error: nil)
@@ -1200,7 +1227,7 @@ defmodule NotepadWeb.NotesLive do
     socket
     |> end_session()
     |> assign(:page_title, "Notes")
-    |> assign(note: nil, note_key: nil, editor_key: nil)
+    |> assign(note: nil, note_key: nil, editor_key: nil, shown_editor: nil)
     |> assign(conflict: nil, title_error: nil, preview: nil)
     |> assign(:confirm_delete, false)
     |> select(nil)

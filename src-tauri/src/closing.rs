@@ -32,7 +32,8 @@ enum Page {
 /// The user closes the window. Returns whether the close has to wait; the
 /// window then closes by itself when the page is done.
 pub fn hold(window: &WebviewWindow, shell: &Arc<Shell>) -> bool {
-    // Our page is not open yet, or the backend is gone: nothing can be saved.
+    // Our page is not open yet, or the app is ending: nothing can be saved.
+    // While the backend is started again, the page waits for it.
     if shell.port.load(Ordering::SeqCst) == 0 || shell.stopping.load(Ordering::SeqCst) {
         return false;
     }
@@ -82,19 +83,34 @@ fn wait_for_page(window: &WebviewWindow, shell: &Shell) {
     }
 }
 
+/// Is one of our own pages still open? Not when a link was clicked while the backend
+/// was away: the web view then shows its own error page. A page that is too busy to
+/// answer is there.
+pub fn page_is_open(window: &WebviewWindow) -> bool {
+    let answer = evaluate(window, "typeof window.osnotepadClose === 'function'".into());
+    answer.is_none_or(|answer| answer == "true")
+}
+
+/// Runs a script in the page and returns its value as JSON, or `None` when the page
+/// does not answer.
+fn evaluate(window: &WebviewWindow, script: String) -> Option<String> {
+    let (sender, receiver) = mpsc::channel();
+    window
+        .eval_with_callback(script, move |answer| {
+            let _ = sender.send(answer);
+        })
+        .ok()?;
+    receiver.recv_timeout(ANSWER_TIMEOUT).ok()
+}
+
 /// Asks the page once. `start` begins a new close.
 fn ask(window: &WebviewWindow, start: bool) -> Page {
     let script = format!(
         "typeof window.osnotepadClose === 'function' ? window.osnotepadClose({start}) : 'close'"
     );
-    let (sender, receiver) = mpsc::channel();
-    let asked = window.eval_with_callback(script, move |answer| {
-        let _ = sender.send(answer);
-    });
-
-    match asked.map(|()| receiver.recv_timeout(ANSWER_TIMEOUT)) {
-        Ok(Ok(answer)) => read(&answer),
-        _ => {
+    match evaluate(window, script) {
+        Some(answer) => read(&answer),
+        None => {
             eprintln!("osnotepad: the page did not answer; closing the window");
             Page::Done
         }

@@ -2,7 +2,7 @@ defmodule NotepadWeb.Endpoint do
   use Phoenix.Endpoint, otp_app: :notepad
 
   # The session cookie is signed and encrypted. It holds only the window's
-  # boot id and a random session token; the session itself is in the database.
+  # window id and a random session token; the session itself is in the database.
   # It lasts until the window closes (no max_age). Lax keeps it off
   # cross-site form posts and sub-requests.
   @session_options [
