@@ -8,7 +8,8 @@
 
     1. install, start OSNotepad and wait until its backend answers. The backend
        runs under the background service's own account, and only that account,
-       Windows and administrators can open the data folder;
+       Windows and administrators can open the data folder. End the backend by
+       force: the same window gets a new one on the same port;
     2. install again over the open app: it is closed, and the notes database and
        the app's secret are still the same ones;
     3. as a second Windows user, without administrator rights: the data folder
@@ -70,6 +71,12 @@ function Get-Open { @(Get-Running | Where-Object { $_.Name -ne 'osnotepad-servic
 function Get-Windows { @(Get-Running | Where-Object { $_.Name -eq 'osnotepad.exe' }) }
 
 function Get-Backends { @(Get-Running | Where-Object { $_.Name -eq 'erl.exe' }) }
+
+# The ports a program listens on.
+function Get-ListeningPorts([uint32]$Id) {
+  @(Get-NetTCPConnection -State Listen -OwningProcess $Id -ErrorAction SilentlyContinue |
+      ForEach-Object { $_.LocalPort })
+}
 
 function Get-OSNotepadService { Get-CimInstance Win32_Service -Filter "Name='OSNotepad'" }
 
@@ -245,6 +252,22 @@ $ServiceSid = Get-Sid 'NT SERVICE\OSNotepad'
 
 Step "Starting it"
 Start-OSNotepad $AsThisUser
+
+# taskkill may also end programs of another account, like this one.
+Step "Ending its backend by force"
+$window = @(Get-Windows)[0].ProcessId
+$ended = @(Get-Backends)[0].ProcessId
+$port = @(Get-ListeningPorts $ended)[0]
+& taskkill.exe /F /PID $ended | ForEach-Object { Write-Host "    $_" }
+$again = Wait-Until 60 {
+  @(Get-Backends | Where-Object { $_.ProcessId -ne $ended -and $port -in @(Get-ListeningPorts $_.ProcessId) }).Count -eq 1
+}
+Check $again 'a new backend answers on the same port'
+Check (@(Get-Windows).Count -eq 1 -and @(Get-Windows)[0].ProcessId -eq $window) 'the window is still the same one'
+$logged = Wait-Until 10 {
+  [bool](Select-String -LiteralPath (Join-Path $Data 'logs\notepad.log') -SimpleMatch 'the backend before this one stopped' -Quiet)
+}
+Check $logged 'the log says that the backend was started again'
 
 # --- 2. An update while it is open --------------------------------------------
 Step "Installing again while it is open"

@@ -27,13 +27,20 @@ import topbar from "../vendor/topbar"
 import RichEditor from "./editor/hook"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
+const openEditor = () => {
+  const {key = "", noteId = ""} = document.querySelector("[data-rt-root]")?.dataset || {}
+  return {key, note: noteId}
+}
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   // Read at every join, so a live navigation back to the notes screen sees
   // the side panel as the user last left it. No cookie (a new install, or
   // just signed in: sign-in clears it) means closed.
+  // The open editor is named too: after a lost connection the server then
+  // leaves it as it is, with what was typed meanwhile (NotesLive.mount/3).
   params: () => ({
     _csrf_token: csrfToken,
+    editor: openEditor(),
     panel: (document.cookie.match(/(?:^|; )np_panel=(open|closed)/) || [])[1] || "closed",
   }),
   hooks: {...colocatedHooks, RichEditor},

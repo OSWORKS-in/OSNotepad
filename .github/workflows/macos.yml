@@ -84,6 +84,12 @@ jobs:
       - name: Build the installer
         run: scripts/build-macos.sh
 
+      # Opens the installed app on this Mac and stops its backend: OSNotepad must
+      # start it again.
+      - name: Test the installer
+        timeout-minutes: 10
+        run: scripts/test-macos-install.sh
+
       - uses: actions/upload-artifact@v4
         with:
           name: notepad-macos-${{ inputs.chip }}

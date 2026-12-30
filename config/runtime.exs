@@ -140,7 +140,14 @@ if config_env() == :prod do
 
   config :notepad, NotepadWeb.Endpoint,
     url: [host: "127.0.0.1", port: port, scheme: "http"],
-    http: [ip: {127, 0, 0, 1}, port: port],
+    http: [
+      ip: {127, 0, 0, 1},
+      port: port,
+      # The page keeps connections open that it does not use. When the backend
+      # stops, the web server would wait 15 seconds for them, and the page
+      # would try to use the stopping backend instead of the next one.
+      thousand_island_options: [shutdown_timeout: 1_000]
+    ],
     check_origin: {NotepadWeb.DesktopGuard, :valid_origin?, []},
     secret_key_base: secret_key_base
 end

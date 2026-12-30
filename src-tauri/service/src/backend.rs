@@ -32,8 +32,8 @@ use windows_sys::Win32::System::JobObjects::{
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, ResumeThread, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
-    PROCESS_INFORMATION, STARTUPINFOW,
+    CreateProcessW, GetExitCodeProcess, ResumeThread, CREATE_NO_WINDOW, CREATE_SUSPENDED,
+    CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, STARTUPINFOW,
 };
 
 use crate::protocol::{Request, ACCOUNT_SID};
@@ -129,6 +129,20 @@ impl Backend {
     pub fn process(&self) -> HANDLE {
         self.process.as_raw_handle()
     }
+
+    /// The exit code, once the backend has ended by itself.
+    pub fn exit_code(&self) -> Option<u32> {
+        if !matches!(
+            win::wait(&[self.process()], Some(Duration::ZERO)),
+            Ok(Some(_))
+        ) {
+            return None;
+        }
+        let mut code = 0;
+        // SAFETY: the process handle is open.
+        let ok = unsafe { GetExitCodeProcess(self.process(), &mut code) };
+        (ok != 0).then_some(code)
+    }
 }
 
 impl Drop for Backend {
@@ -165,8 +179,8 @@ fn system_root() -> Outcome<PathBuf> {
         .ok_or_else(|| "SystemRoot is not set".into())
 }
 
-/// The backend's whole environment. Nothing comes from the window but the two
-/// checked values of its request.
+/// The backend's whole environment. Nothing comes from the window but the
+/// three checked values of its request.
 fn environment(
     system: &Path,
     folders: &Folders,
@@ -207,6 +221,7 @@ fn environment(
         ("ERL_CRASH_DUMP_SECONDS", "0".into()),
         ("ELIXIRKIT_PUBSUB", request.pubsub_url.clone().into()),
         ("NOTEPAD_LAUNCH_TOKEN", request.token.clone().into()),
+        ("PORT", request.port.to_string().into()),
         ("NOTEPAD_OS_USER", user.name.clone().into()),
         ("NOTEPAD_HANDOVER_DIR", folders.handover.clone().into()),
     ]);

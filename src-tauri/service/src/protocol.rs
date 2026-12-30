@@ -1,8 +1,8 @@
 //! What the window and the service say to each other over the named pipe.
 //!
-//! The window sends one request, three lines of text: the protocol's name and
-//! version, the address of its ElixirKit channel, and its launch token. The
-//! service answers with one line, `started` or `error <reason>`. After that the
+//! The window sends one request, four lines of text: the protocol's name and
+//! version, the address of its ElixirKit channel, its launch token, and the port
+//! the backend must listen on. The service answers with one line, `started` or `error <reason>`. After that the
 //! pipe carries nothing: it only shows each side that the other is still there.
 
 /// The service's name in Windows, and of the account it runs under.
@@ -15,7 +15,7 @@ pub const ACCOUNT: &str = r"NT SERVICE\OSNotepad";
 pub const ACCOUNT_SID: &str = "S-1-5-80-690769105-1935914692-3563648300-1587060543-1358497472";
 pub const PIPE: &str = r"\\.\pipe\OSNotepad";
 
-const HELLO: &str = "OSNotepad 1";
+const HELLO: &str = "OSNotepad 2";
 /// The longest request or answer, in bytes.
 pub const MAX_MESSAGE: usize = 512;
 
@@ -25,23 +25,30 @@ pub struct Request {
     pub pubsub_url: String,
     /// 64 lowercase hex characters (32 random bytes).
     pub token: String,
+    /// The same port again after a restart; 0 for any free one.
+    pub port: u16,
 }
 
 impl Request {
     pub fn to_text(&self) -> String {
-        format!("{HELLO}\n{}\n{}\n", self.pubsub_url, self.token)
+        format!(
+            "{HELLO}\n{}\n{}\n{}\n",
+            self.pubsub_url, self.token, self.port
+        )
     }
 
-    /// Reads a request. Both values are passed on to the backend, so each must
+    /// Reads a request. The values are passed on to the backend, so each must
     /// have exactly the shape the window gives it.
     pub fn parse(text: &[u8]) -> Option<Request> {
         let text = std::str::from_utf8(text).ok()?;
         let mut lines = text.strip_suffix('\n')?.split('\n');
         let (hello, url, token) = (lines.next()?, lines.next()?, lines.next()?);
+        let port = parse_port(lines.next()?)?;
         (hello == HELLO && valid_pubsub_url(url) && valid_token(token) && lines.next().is_none())
             .then(|| Request {
                 pubsub_url: url.into(),
                 token: token.into(),
+                port,
             })
     }
 }
@@ -71,11 +78,17 @@ pub fn parse_answer(text: &[u8]) -> Result<(), String> {
 }
 
 fn valid_pubsub_url(value: &str) -> bool {
-    value.strip_prefix("tcp://127.0.0.1:").is_some_and(|port| {
-        port.len() <= 5
-            && port.bytes().all(|b| b.is_ascii_digit())
-            && port.parse::<u16>().is_ok_and(|port| port != 0)
-    })
+    value
+        .strip_prefix("tcp://127.0.0.1:")
+        .and_then(parse_port)
+        .is_some_and(|port| port != 0)
+}
+
+/// Only digits: `parse` alone would also take a `+`.
+fn parse_port(value: &str) -> Option<u16> {
+    (value.len() <= 5 && value.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| value.parse().ok())
+        .flatten()
 }
 
 fn valid_token(value: &str) -> bool {
@@ -93,6 +106,7 @@ mod tests {
         Request {
             pubsub_url: "tcp://127.0.0.1:41234".into(),
             token: "a1".repeat(32),
+            port: 4100,
         }
     }
 
@@ -101,19 +115,32 @@ mod tests {
         let text = request().to_text();
         assert!(text.len() <= MAX_MESSAGE);
         assert_eq!(Request::parse(text.as_bytes()), Some(request()));
+        let any_port = Request {
+            port: 0,
+            ..request()
+        };
+        assert_eq!(
+            Request::parse(any_port.to_text().as_bytes()),
+            Some(any_port)
+        );
     }
 
     #[test]
     fn a_request_of_any_other_shape_is_refused() {
         let text = request().to_text();
         for bad in [
-            text.replace("OSNotepad 1", "OSNotepad 2"),
+            text.replace("OSNotepad 2", "OSNotepad 1"),
             text.replace("127.0.0.1", "192.168.1.2"),
             text.replace("41234", "99999"),
             text.replace("41234", "0"),
             text.replace("41234", "4 -eval x"),
             text.replace("a1a1", "A1A1"),
             text.replace("a1a1", "a1"),
+            text.replace("\n4100", ""),
+            text.replace("4100", ""),
+            text.replace("4100", "+410"),
+            text.replace("4100", "65536"),
+            text.replace("4100", "4100 -eval x"),
             text.trim_end().into(),
             format!("{text}more\n"),
             String::new(),

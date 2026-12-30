@@ -12,6 +12,11 @@ defmodule Notepad.Desktop do
   program that connects to the shell's PubSub port first cannot point the
   window at a server of its own.
 
+  It also watches the link: when it closes, nobody is left to use the backend,
+  so it stops. Why the backend stops is always written to the log, unless the
+  person just closed the window. A new backend that takes the place of one that
+  stopped is told by the shell how the old one ended, and logs that too.
+
   When the backend runs on its own (tests, `mix phx.server`), it does nothing.
   """
 
@@ -22,27 +27,66 @@ defmodule Notepad.Desktop do
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
   @impl true
-  def init(_opts) do
-    if Process.whereis(ElixirKit.PubSub) do
-      ElixirKit.PubSub.subscribe("shutdown")
-      {:ok, port} = port()
+  def init(opts) do
+    if Keyword.get(opts, :window?, false) do
+      # Subscribing links us to the link's registry. When it goes, we must live on
+      # to say why.
+      Process.flag(:trap_exit, true)
+      # Also says so when the link is already gone.
+      link = Process.monitor(ElixirKit.PubSub)
+      subscribe(["shutdown", "restarted"])
+      {:ok, port} = Keyword.get_lazy(opts, :port, &port/0)
       token = Application.get_env(:notepad, :launch_token)
       ElixirKit.PubSub.broadcast("ready", Jason.encode!(%{port: port, token: token}))
       Logger.info("desktop shell connected; web server on 127.0.0.1:#{port}")
-      {:ok, %{port: port}}
+      {:ok, %{link: link, stop: Keyword.get(opts, :stop, &System.stop/0)}}
     else
       :ignore
     end
   end
 
+  defp subscribe(topics) do
+    Enum.each(topics, &ElixirKit.PubSub.subscribe/1)
+  rescue
+    # The link closed a moment ago; the monitor says so next.
+    ArgumentError -> :ok
+  end
+
   @impl true
   def handle_info("shutdown", state) do
     Logger.info("desktop shell asked the backend to stop")
-    System.stop()
+    stop(state)
+  end
+
+  def handle_info("restarted " <> how, state) do
+    Logger.warning("started again, because the backend before this one stopped (#{short(how)})")
     {:noreply, state}
   end
 
+  def handle_info({:DOWN, link, :process, _pid, reason}, %{link: link} = state) do
+    if not stopping?() do
+      Logger.warning(
+        "the backend stops: the connection to the window closed (#{short(inspect(reason))})"
+      )
+    end
+
+    stop(state)
+  end
+
   def handle_info(_other, state), do: {:noreply, state}
+
+  defp stop(state) do
+    Application.put_env(:notepad, :stopping, true)
+    state.stop.()
+    {:noreply, state}
+  end
+
+  @doc "True once this process has asked the backend to stop, and why is known."
+  @spec stopping?() :: boolean()
+  def stopping?, do: Application.get_env(:notepad, :stopping, false)
+
+  # One short line for the log.
+  defp short(text), do: text |> String.replace(~r/[^\x20-\x7e]+/, " ") |> String.slice(0, 100)
 
   @doc """
   The desktop's system: `"windows"`, `"macos"` or `"linux"`. The backend always

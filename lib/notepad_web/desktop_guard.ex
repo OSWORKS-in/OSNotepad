@@ -4,10 +4,15 @@ defmodule NotepadWeb.DesktopGuard do
 
   The Tauri shell starts the backend with a random one-time launch token and
   opens its window at `/desktop/auth?t=<token>`. That first request uses up the
-  token and gets an encrypted session cookie tied to this run of the backend
-  (the "boot id"). From then on every request, and every live connection, must
-  carry that cookie. A web browser pointed at the same port has no cookie and
-  gets "403 Forbidden".
+  token and gets an encrypted session cookie tied to this window (the "window
+  id"). From then on every request, and every live connection, must carry that
+  cookie. A web browser pointed at the same port has no cookie and gets
+  "403 Forbidden".
+
+  The window id is made from the launch token. When the backend stops and the
+  shell starts it again, with the same token, the new backend still knows the
+  open window. The next window has another token, so an old cookie is worth
+  nothing there.
 
   Also refused: requests whose `Host` header is not `127.0.0.1:<port>` (blocks
   DNS-rebinding pages) and live connections from any other origin.
@@ -24,10 +29,13 @@ defmodule NotepadWeb.DesktopGuard do
 
   @session_key "desktop"
 
-  @doc "Sets up this run's boot id and token state. Called once at startup."
+  @doc "Sets up this run's window id and token state. Called once at startup."
   @spec setup() :: :ok
   def setup do
-    :persistent_term.put({__MODULE__, :boot_id}, Base.url_encode64(:crypto.strong_rand_bytes(18)))
+    # Without a token nothing is let in, but the id must still be a secret.
+    key = Application.get_env(:notepad, :launch_token) || :crypto.strong_rand_bytes(32)
+    id = :crypto.mac(:hmac, :sha256, key, "OSNotepad window id")
+    :persistent_term.put({__MODULE__, :window_id}, Base.url_encode64(id))
     :persistent_term.put({__MODULE__, :token_used}, :atomics.new(1, []))
     :ok
   end
@@ -39,9 +47,9 @@ defmodule NotepadWeb.DesktopGuard do
   @doc "The session key the guard sets."
   def session_key, do: @session_key
 
-  @doc "This run's boot id."
-  @spec boot_id() :: String.t()
-  def boot_id, do: :persistent_term.get({__MODULE__, :boot_id})
+  @doc "The id of the window this backend belongs to."
+  @spec window_id() :: String.t()
+  def window_id, do: :persistent_term.get({__MODULE__, :window_id})
 
   @doc """
   Uses up the launch token. True only for the right token, and only once.
@@ -57,10 +65,18 @@ defmodule NotepadWeb.DesktopGuard do
 
   def consume_token(_), do: false
 
-  @doc "True when a session belongs to the app window of this run."
+  @doc "True when a session belongs to the app's own window."
   @spec window_session?(map()) :: boolean()
   def window_session?(session) when is_map(session) do
-    not enabled?() or session[@session_key] == boot_id()
+    not enabled?() or known?(session[@session_key])
+  end
+
+  # The window is in, so its token has done its work: after a restart the window
+  # comes back with its cookie, and nobody may use the token in its place.
+  defp known?(id) do
+    known? = id == window_id()
+    if known?, do: :atomics.put(:persistent_term.get({__MODULE__, :token_used}), 1, 1)
+    known?
   end
 
   @doc """
@@ -99,7 +115,7 @@ defmodule NotepadWeb.DesktopGuard do
       conn.request_path == "/desktop/auth" ->
         conn
 
-      conn |> fetch_session() |> get_session(@session_key) == boot_id() ->
+      conn |> fetch_session() |> get_session(@session_key) |> known?() ->
         conn
 
       true ->
