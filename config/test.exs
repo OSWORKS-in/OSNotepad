@@ -51,7 +51,8 @@ config :notepad,
 config :notepad,
   update_url: "https://updates.test/latest/",
   update_req_options: [plug: {Req.Test, Notepad.Updates}],
-  update_key: Base.encode64(test_update_key)
+  update_key: Base.encode64(test_update_key),
+  update_look_ms: 0
 
 # Fast password hashing in tests only.
 config :bcrypt_elixir, :log_rounds, 4

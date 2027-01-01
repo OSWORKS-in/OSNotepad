@@ -94,7 +94,8 @@ defmodule Notepad.UpdatesTest do
       there = "/latest/osnotepad-update.json"
 
       for {files, problem} <- [
-            {%{}, :service},
+            {%{}, :nothing_yet},
+            {%{there => &Plug.Conn.send_resp(&1, 500, "an error")}, :service},
             {%{there => manifest}, :service},
             {%{there => manifest, (there <> ".sig") => sign("another")}, :invalid},
             {%{there => String.duplicate("a", 70_000)}, :damaged},
@@ -102,9 +103,42 @@ defmodule Notepad.UpdatesTest do
           ] do
         serve(files)
         Updates.check(user)
-        wait_for(:checking)
-        assert %{problem: ^problem} = wait_for(:idle)
+        assert %{problem: nil, checked_at: nil} = wait_for(:checking)
+        assert %{problem: ^problem, checked_at: %DateTime{}} = wait_for(:idle)
       end
+    end
+
+    test "says when it looked, whatever it found", %{user: user} do
+      start_updates()
+      assert %{checked_at: nil} = Updates.state()
+
+      for {version, status} <- [{"99.0.0", :available}, {Updates.running_version(), :newest}] do
+        serve_release(version, @installer)
+        Updates.check(user)
+        assert %{checked_at: nil} = wait_for(:checking)
+        assert %{checked_at: %DateTime{}} = wait_for(status)
+      end
+    end
+
+    test "looks long enough to be seen, also when the answer comes at once", %{user: user} do
+      Application.put_env(:notepad, :update_look_ms, 150)
+      on_exit(fn -> Application.put_env(:notepad, :update_look_ms, 0) end)
+      start_updates()
+      serve(%{})
+
+      Updates.check(user)
+      wait_for(:checking)
+      started = System.monotonic_time(:millisecond)
+      wait_for(:idle)
+      assert System.monotonic_time(:millisecond) - started >= 100
+    end
+
+    test "says so when it cannot start", %{user: user} do
+      start_updates()
+      stop_supervised!(Updates)
+
+      for request <- [&Updates.check/1, &Updates.install/1, &Updates.cancel/1],
+          do: assert(request.(user) == {:error, :not_running})
     end
 
     test "follows the page to another address, but only over HTTPS", %{user: user} do

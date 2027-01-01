@@ -7,7 +7,7 @@ defmodule NotepadWeb.UpdatesLive do
   """
   use NotepadWeb, :live_view
 
-  alias Notepad.Updates
+  alias Notepad.{LocalTime, Updates}
 
   @command "sudo osnotepad update"
 
@@ -31,22 +31,33 @@ defmodule NotepadWeb.UpdatesLive do
         <:desc>The version on this computer</:desc>
 
         <div id="update-status" role="status" data-status={@update.status}>
-          <p :if={@update.problem} id="update-problem" class="callout callout-warn mb-4">
+          <p
+            :if={@update.problem && @update.status != :idle}
+            id="update-problem"
+            class="callout callout-warn mb-4"
+          >
             <.icon name="hero-exclamation-triangle" class="callout-icon" />
             <span>{problem_text(@update.problem)}</span>
           </p>
 
           <%= case @update.status do %>
             <% :idle -> %>
+              <.result
+                :if={@update.problem}
+                id="update-problem"
+                {no_result(@update.problem, @running)}
+              />
             <% :checking -> %>
               <p class="flex items-center gap-2 text-ink-2">
                 <.icon name="hero-arrow-path" class="spin size-4" /> Looking for a new version…
               </p>
             <% :newest -> %>
-              <p id="update-newest" class="callout callout-success">
-                <.icon name="hero-check-circle" class="callout-icon" />
-                <span>You have the newest version.</span>
-              </p>
+              <.result
+                id="update-newest"
+                kind="success"
+                title="OSNotepad is up to date"
+                text={"#{@running} is the newest version."}
+              />
             <% :available -> %>
               <.new_version update={@update} />
               <p class="mt-4 text-ink-3">
@@ -99,6 +110,14 @@ defmodule NotepadWeb.UpdatesLive do
                 </div>
               </div>
           <% end %>
+
+          <p
+            :if={@update.checked_at && @update.status in [:idle, :newest, :available]}
+            id="update-checked"
+            class="mt-2 text-ink-3"
+          >
+            {when_label(@update)}: {LocalTime.friendly(@update.checked_at)}
+          </p>
         </div>
 
         <div :if={@update.status not in [:asking, :closing]} class="mt-5 flex flex-wrap gap-2">
@@ -122,13 +141,39 @@ defmodule NotepadWeb.UpdatesLive do
             phx-click="check"
             disabled={@update.status == :checking}
           >
-            Check for updates
+            {check_label(@update)}
           </.button>
         </div>
       </.card>
     </Layouts.app>
     """
   end
+
+  attr :id, :string, required: true
+  attr :kind, :string, required: true, values: ~w(success info warn)
+  attr :title, :string, required: true
+  attr :text, :string, required: true
+
+  # What came out of a check.
+  defp result(assigns) do
+    ~H"""
+    <div id={@id} class={["callout", result_class(@kind)]} data-kind={@kind}>
+      <.icon name={result_icon(@kind)} class="callout-icon" />
+      <div>
+        <p class="callout-title">{@title}</p>
+        <p class="mt-0.5">{@text}</p>
+      </div>
+    </div>
+    """
+  end
+
+  defp result_class("success"), do: "callout-success"
+  defp result_class("info"), do: "callout-info"
+  defp result_class("warn"), do: "callout-warn"
+
+  defp result_icon("success"), do: "hero-check-circle"
+  defp result_icon("info"), do: "hero-information-circle"
+  defp result_icon("warn"), do: "hero-exclamation-triangle"
 
   attr :update, :map, required: true
 
@@ -163,8 +208,7 @@ defmodule NotepadWeb.UpdatesLive do
   @impl true
   def handle_params(%{"check" => _}, _uri, socket) do
     if connected?(socket) do
-      Updates.check(socket.assigns.current_user)
-      {:noreply, push_patch(socket, to: ~p"/updates", replace: true)}
+      {:noreply, socket |> ask(&Updates.check/1) |> push_patch(to: ~p"/updates", replace: true)}
     else
       {:noreply, socket}
     end
@@ -173,33 +217,102 @@ defmodule NotepadWeb.UpdatesLive do
   def handle_params(_params, _uri, socket), do: {:noreply, socket}
 
   @impl true
-  def handle_event("check", _params, socket), do: ask(socket, &Updates.check/1)
-  def handle_event("install", _params, socket), do: ask(socket, &Updates.install/1)
-  def handle_event("cancel", _params, socket), do: ask(socket, &Updates.cancel/1)
+  def handle_event("check", _params, socket), do: {:noreply, ask(socket, &Updates.check/1)}
+  def handle_event("install", _params, socket), do: {:noreply, ask(socket, &Updates.install/1)}
+  def handle_event("cancel", _params, socket), do: {:noreply, ask(socket, &Updates.cancel/1)}
 
   @impl true
   def handle_info({:updates, state}, socket), do: {:noreply, assign(socket, update: state)}
 
-  # The answer comes as `{:updates, state}`.
+  # The answer comes as `{:updates, state}`, unless nothing could be started.
   defp ask(socket, request) do
-    request.(socket.assigns.current_user)
-    {:noreply, socket}
+    case request.(socket.assigns.current_user) do
+      :ok -> socket
+      {:error, _reason} -> assign(socket, update: %{Updates.state() | problem: :failed})
+    end
   end
+
+  defp check_label(%{status: :checking}), do: "Checking…"
+  defp check_label(%{status: :idle, problem: nil}), do: "Check for updates"
+  defp check_label(_checked), do: "Check again"
+
+  # "Checked" only when there was an answer.
+  defp when_label(%{status: :idle, problem: problem})
+       when problem in [:not_set_up, :offline, :service, :failed],
+       do: "Last try"
+
+  defp when_label(_answered), do: "Checked"
 
   defp progress_text(%{percent: 100}), do: "Checking the file and making a backup…"
 
   defp progress_text(%{percent: percent, size: size}),
     do: "#{percent} % of #{max(1, round(size / 1_000_000))} MB."
 
+  # Why a check found neither a newer version nor that this is the newest one.
+  defp no_result(:nothing_yet, running) do
+    %{
+      kind: "info",
+      title: "No update has been published yet",
+      text: "There is nothing to install. You keep OSNotepad #{running}."
+    }
+  end
+
+  defp no_result(:not_set_up, _running) do
+    %{
+      kind: "info",
+      title: "This copy cannot look for updates",
+      text:
+        "It was built without the update key, so nothing was checked. New versions have to be installed by hand."
+    }
+  end
+
+  defp no_result(:no_file, running) do
+    %{
+      kind: "info",
+      title: "No update for this kind of computer",
+      text: "You keep OSNotepad #{running}."
+    }
+  end
+
+  defp no_result(:offline, _running) do
+    %{
+      kind: "warn",
+      title: "No connection to the internet",
+      text: "Connect this computer, then press Check again."
+    }
+  end
+
+  defp no_result(:service, _running) do
+    %{
+      kind: "warn",
+      title: "The download page did not answer properly",
+      text: "Try again in a few minutes."
+    }
+  end
+
+  defp no_result(problem, _running) when problem in [:invalid, :damaged] do
+    %{
+      kind: "warn",
+      title: "The update was not used",
+      text: "It did not pass the safety check. Nothing was changed."
+    }
+  end
+
+  defp no_result(_failed, _running) do
+    %{
+      kind: "warn",
+      title: "The check did not work",
+      text: "Nothing was changed. Try again."
+    }
+  end
+
+  # Why the version that was found is not installed.
   defp problem_text(:offline), do: "No connection to the internet. Check it, and try again."
 
   defp problem_text(:service),
     do: "The place with the updates did not answer as it should. Try again later."
 
-  defp problem_text(:not_set_up), do: "Updating is not set up in this copy of OSNotepad."
-  defp problem_text(:no_file), do: "There is no new version for this kind of computer."
-
-  defp problem_text(problem) when problem in [:invalid, :damaged],
+  defp problem_text(:damaged),
     do:
       "The file did not pass the safety check, so it was not used. Nothing was changed. Try again later."
 

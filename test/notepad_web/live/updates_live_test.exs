@@ -69,17 +69,57 @@ defmodule NotepadWeb.UpdatesLiveTest do
       {:ok, view, _html} = live(conn, ~p"/updates")
       view |> element("#update-check") |> render_click()
       wait_for(view, :newest)
-      assert has_element?(view, "#update-newest")
+      assert has_element?(view, "#update-newest[data-kind=success]", Updates.running_version())
+      assert has_element?(view, "#update-checked", "Today")
       refute has_element?(view, "#update-install")
     end
 
     test "says what went wrong, and lets you try again", %{conn: conn} do
       serve(%{})
       {:ok, view, _html} = live(conn, ~p"/updates")
+      refute has_element?(view, "#update-checked")
       view |> element("#update-check") |> render_click()
       wait_for(view, :idle)
-      assert has_element?(view, "#update-problem")
+      assert has_element?(view, "#update-problem[data-kind=info]")
+      assert has_element?(view, "#update-checked")
       assert has_element?(view, "#update-check:not([disabled])")
+    end
+
+    test "every press of the button can be seen", %{conn: conn} do
+      test = self()
+
+      # Without an answer until the test says so.
+      wait = fn conn ->
+        send(test, {:looking, self()})
+        assert_receive :answer, 2_000
+        Plug.Conn.send_resp(conn, 404, "no such file")
+      end
+
+      serve(%{"/latest/osnotepad-update.json" => wait})
+      {:ok, view, _html} = live(conn, ~p"/updates")
+
+      # The second time ends as the first one did.
+      for label <- ["Check for updates", "Check again"] do
+        assert has_element?(view, "#update-check:not([disabled])", label)
+        view |> element("#update-check") |> render_click()
+        assert_receive {:looking, pid}, 2_000
+        wait_for(view, :checking)
+        assert has_element?(view, "#update-check[disabled]", "Checking…")
+        refute has_element?(view, "#update-problem")
+        refute has_element?(view, "#update-checked")
+
+        send(pid, :answer)
+        wait_for(view, :idle)
+        assert has_element?(view, "#update-problem")
+      end
+    end
+
+    test "says so when it cannot look", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/updates")
+      stop_supervised!(Updates)
+      view |> element("#update-check") |> render_click()
+      assert has_element?(view, "#update-problem[data-kind=warn]")
+      assert has_element?(view, "#update-check:not([disabled])", "Check again")
     end
 
     test "shows the download, which can be stopped", %{conn: conn} do
@@ -113,11 +153,37 @@ defmodule NotepadWeb.UpdatesLiveTest do
 
       assert has_element?(view, "#update-manual code", "sudo osnotepad update")
 
+      # What a check can end with: each has a text of its own.
+      texts =
+        for {kind, problems} <- [
+              info: ~w(nothing_yet not_set_up no_file)a,
+              warn: ~w(offline service invalid failed)a
+            ],
+            problem <- problems do
+          send(view.pid, {:updates, %{state | problem: problem}})
+          assert has_element?(view, "#update-problem[data-kind=#{kind}]")
+          view |> element("#update-problem") |> render()
+        end
+
+      assert texts == Enum.uniq(texts)
+
+      # Nobody should read "Checked" when there was no answer.
+      for {words, problems} <- [
+            {"Checked", ~w(nothing_yet no_file invalid)a},
+            {"Last try", ~w(not_set_up offline service failed)a}
+          ],
+          problem <- problems do
+        send(view.pid, {:updates, %{state | problem: problem, checked_at: DateTime.utc_now()}})
+        assert has_element?(view, "#update-checked", words <> ": Today")
+      end
+
+      # And why an installation stops.
       for problem <-
-            ~w(offline service not_set_up no_file invalid damaged disk backup refused
-               open_elsewhere cancelled no_window failed)a do
-        send(view.pid, {:updates, %{state | problem: problem}})
+            ~w(offline service damaged disk backup refused open_elsewhere cancelled
+               no_window failed)a do
+        send(view.pid, {:updates, %{state | status: :available, problem: problem}})
         assert has_element?(view, "#update-problem")
+        assert has_element?(view, "#update-install")
       end
     end
   end
