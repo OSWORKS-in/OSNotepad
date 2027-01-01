@@ -2,3 +2,4 @@
 # It is built into the app, which installs only what this key has signed.
 # scripts/make-update-key.sh writes it, and docs/releasing.md explains the key.
 # Without a key below, the app says that updating is not set up.
+jwZ6Vr0d46KIhfD2ENRqe369/FVM0U9jNAOPpR3gfek=
