@@ -30,7 +30,7 @@ plainly permissive licence and are discussed in the README.
 | jason | 1.4.5 | Apache-2.0 |  |
 | lazy_html | 0.1.16 | Apache-2.0 |  |
 | mime | 2.0.7 | Apache-2.0 |  |
-| mint | 1.12.1 | Apache-2.0 |  |
+| mint | 1.12.2 | Apache-2.0 |  |
 | nimble_csv | 1.3.1 | Apache-2.0 |  |
 | nimble_options | 1.2.0 | Apache-2.0 |  |
 | nimble_pool | 1.2.0 | Apache-2.0 |  |
@@ -41,7 +41,7 @@ plainly permissive licence and are discussed in the README.
 | phoenix_live_view | 1.2.18 | MIT |  |
 | phoenix_pubsub | 2.4.1 | MIT |  |
 | phoenix_template | 1.1.0 | MIT |  |
-| plug | 1.20.6 | Apache-2.0 |  |
+| plug | 1.21.0 | Apache-2.0 |  |
 | plug_crypto | 2.2.1 | Apache-2.0 |  |
 | postgrex | 0.23.1 | Apache-2.0 |  |
 | req | 0.7.5 | Apache-2.0 |  |
