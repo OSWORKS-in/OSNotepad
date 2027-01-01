@@ -7,6 +7,9 @@ defmodule Notepad.Notes.EditSweeper do
   The first sweep runs straight after start, which finishes the sessions a
   crash or power cut left open. Closing a session is safe to run from several
   backends at once: only one of them writes the entry.
+
+  It also deletes the drafts nobody came back for
+  (`Notepad.Notes.Drafts.delete_old/1`).
   """
   use GenServer
   require Logger
@@ -30,6 +33,7 @@ defmodule Notepad.Notes.EditSweeper do
   def handle_info(:sweep, state) do
     try do
       Notepad.Notes.close_idle_edits()
+      Notepad.Notes.Drafts.delete_old()
     rescue
       error -> Logger.warning("Closing idle edit sessions failed: " <> Exception.message(error))
     end

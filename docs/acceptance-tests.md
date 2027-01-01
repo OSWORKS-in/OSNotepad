@@ -488,3 +488,44 @@ apps. The names "Windows" and "macOS" were checked only with test data.
 | DT-95 | After a restart, open the app's address in another program, or use the first launch key again | Refused, as before | As for DT-90, and automatic tests | **Pass.** |
 | DT-96 | Install the package, open OSNotepad, and stop its backend by a stop signal and by force | The same window stays open and gets a new backend on the same port | The .deb in a Debian 12 container without internet, on GTK's virtual screen. Windows and macOS: `scripts/test-windows-install.ps1` and `scripts/test-macos-install.sh` | **Pass** on Linux. **Not run** on Windows and macOS; the next builds on GitHub run them. |
 | DT-97 | Stop the backend a fourth time within 5 minutes | OSNotepad does not start it again. It shows the error, and that saved notes are safe | As for DT-96 | **Pass** on Linux. **Not run** on Windows and macOS. The Windows script does not test this. |
+
+## Version 0.8.0: protected error log, drafts, opening again after a crash, updates from inside
+
+0.8.0 (1 January 2027) adds four things on Linux, Windows and macOS.
+
+- **The error log asks for an Admin.** It is encrypted. Showing it takes the computer's administrator rights and the
+  username and password of an OSNotepad Admin, and every opening is in the activity log. Only `stops.log`, with when and how
+  the backend stopped, can be read without them.
+- **Drafts.** Text that was typed but not saved is kept, at most 2 seconds behind, and offered after the next sign-in.
+- **Opening again after a crash.** Until now this was only for the backend (0.7.1). Now it is also for the page inside the
+  window, and for the window itself.
+- **Updates from inside.** Admins and Users have **Check for updates**. This is a second use of the internet, and only when
+  somebody presses it. It changes what NFR-02 and NFR-10 say about working offline, so **the client has to agree before
+  0.8.0 is released** (point 8 in section 4 of `docs/proposal.md`).
+
+The package was tested in Debian 12 containers on GTK's virtual screen, with a local server in the place of GitHub, test
+versions, and a signing key that was made for the test. The installed OSNotepad on the development PC was not used.
+**Not tested yet:** everything below on Windows and macOS, where the code is only compiled and checked; the next builds on
+GitHub run the two install scripts. Their password windows can only be tested by hand.
+
+| # | Test | Pass when | How we ran it | Result |
+| --- | --- | --- | --- | --- |
+| DT-98 | Open the error log with `sudo tail`, `sudo cat` or an editor | Nothing in it can be read | The .deb in the container; `log_file_test.exs` | **Pass.** Changed or damaged lines are counted, not shown. |
+| DT-99 | Run `sudo osnotepad logs` | It asks for an Admin's username and password. Then it shows the last 200 entries, or all with `--all` | As for DT-98, and `release_test.exs` | **Pass.** Without administrator rights it stops before it asks. |
+| DT-100 | The same with a wrong password, a User, a switched-off Admin, or a temporary password | Refused with one general message. Wrong passwords count together with those at sign-in, with the same waiting time | As for DT-99 | **Pass.** A temporary password still works once at sign-in afterwards. |
+| DT-101 | Look at the Activity page after that | Every opening and every refusal is there (FR-12) | As for DT-99 | **Pass.** |
+| DT-102 | Update from 0.7.1, which has a readable log | Its entries are still shown by the command, and the readable file is deleted. Notes and passwords stay | `apt-get install` of 0.8.0 over 0.7.1 in the container | **Pass.** |
+| DT-103 | Type without a pause, then end the page and the backend by force | After signing in again, the text is offered with **Restore** and **Delete**. At most about 2 seconds are missing | The backend of the package and real key presses in Chrome | **Pass.** |
+| DT-104 | Restore a draft when somebody changed or deleted the note meanwhile | Nothing is overwritten: the text becomes a new note | `drafts_test.exs`, `notes_drafts_test.exs` | **Pass.** |
+| DT-105 | Look for a draft as another person, in the list, in search, in the activity log and in a backup | It is in none of them. Only the writer sees it | As for DT-104 | **Pass.** Drafts are deleted after 30 days, and when a backup is restored. |
+| DT-106 | End the window by force | OSNotepad opens again after about 2 seconds, with the sign-in page. At most 3 times in 5 minutes | The .deb in the container | **Pass.** |
+| DT-107 | Close the window, end it with a stop signal, update the package, or uninstall it | It does not open again | As for DT-106 | **Pass.** |
+| DT-108 | End the program that shows the page inside the window | The same window loads the page again, and the person is still signed in | As for DT-106 | **Pass.** |
+| DT-109 | Open **Check for updates** as an Admin and as a User, without a newer version, without internet, and with a file that is not there | A clear message each time. Without opening it, OSNotepad connects to nothing | `updates_test.exs`, `updates_live_test.exs`; the page in Chrome, light and dark, wide and narrow | **Pass.** The same and older versions are never offered. |
+| DT-110 | **Update now**, and go on typing until the window closes | The last word is saved. The new version opens by itself, run by the person and not by the administrator. Notes stay, a backup from today is there, and Activity shows from which version to which | The .deb in the container, 0.7.9 to 0.8.0. 0.7.9 was a test version with the same code | **Pass.** All 45 words typed were in the note. |
+| DT-111 | Refuse the password, or stop the download | Nothing changes, and it can be tried again | As for DT-110, and the real `pkexec` in a container | **Pass.** |
+| DT-112 | Change the description or the installer on the server | Refused, and the download is deleted. The program with administrator rights checks again, in a folder that only administrators can change | As for DT-110, and Rust tests that swap the file | **Pass.** |
+| DT-113 | Update while another person has OSNotepad open on the same computer | It says so, and closes nothing | As for DT-110, with a second Linux user | **Pass.** |
+| DT-114 | The installer fails | OSNotepad opens again in the old version and says that the update did not work | As for DT-110, with a package that always fails | **Pass.** |
+| DT-115 | Update on a computer without a window that asks for the administrator password | The page shows `sudo osnotepad update`. The command checks the file the same way and installs it | As for DT-110 | **Pass.** |
+| DT-116 | DT-106 to DT-108, DT-110 and DT-112 on Windows and macOS | As above | `scripts/test-windows-install.ps1` and `scripts/test-macos-install.sh`, which run the updater without its password window; the rest by hand | **Not run yet.** |

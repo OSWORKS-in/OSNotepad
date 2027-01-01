@@ -6,9 +6,9 @@
 
 **A local multi-user notepad for the desktop: private, offline and simple.**
 
-Several people share one computer, each with their own sign-in, notes, history and backups. Nothing leaves the machine.
+Several people share one computer, each with their own sign-in, notes, history and backups. Notes never leave the machine.
 
-[![Version](https://img.shields.io/badge/version-0.7.1-2a45a8?style=flat-square)](mix.exs)
+[![Version](https://img.shields.io/badge/version-0.8.0-2a45a8?style=flat-square)](mix.exs)
 [![License](https://img.shields.io/badge/license-Apache%202.0-2a45a8?style=flat-square)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%C2%B7%20Windows%20%C2%B7%20macOS-2a45a8?style=flat-square)](#installation)
 [![Offline](https://img.shields.io/badge/works-offline-2a45a8?style=flat-square)](#features)
@@ -58,6 +58,7 @@ Several people share one computer, each with their own sign-in, notes, history a
 - The toolbar always stays on one row. On a narrow editor its buttons get smaller, then the less used ones move into a **More** (`⋯`) menu
 - Eight bundled, OFL-licensed fonts: Noto Sans, Noto Serif, Noto Sans Mono, Lato, Quicksand, Carlito, Caladea and Liberation Serif
 - Saves automatically about 1.2 s after you stop typing (`Ctrl+S` saves at once), retries when offline, and resolves edit conflicts. A note without a title is saved as *Untitled note*
+- **Drafts:** while you type, text that is not saved yet is also kept as a draft, at most 2 seconds behind. After a crash or a power cut, OSNotepad offers it to you with **Restore** and **Delete**. Restoring never overwrites a note that changed since: the draft then becomes a new note. Only you see your drafts, they are not in backups, and they are deleted after 30 days
 - Closing the window saves the open note first. If it cannot be saved, OSNotepad asks before it closes
 - Search (`Ctrl+K` or `/`) in any language, pages of results, personal **Pin** and **Star** marks, and **Newest first** or **Pinned first** order
 - **Your own order:** drag a note up or down in the list and the others make room for it, or press `Alt+↑` / `Alt+↓` on it. The list then opens in **My order**; every Admin and User keeps their own, and new notes go on top
@@ -73,6 +74,7 @@ Several people share one computer, each with their own sign-in, notes, history a
 
 - An append-only record, written in the same transaction as every change, that no one can edit or delete
 - Shows who did what, when, on which desktop system (Windows, Linux or macOS) and to which note, one row per editing session; filter by user, action and date
+- Updates, with the old and the new version, and every opening of the error log are in it too
 
 ### Backup, restore and export
 
@@ -92,7 +94,10 @@ Several people share one computer, each with their own sign-in, notes, history a
 - One bar at the top for everything: the pages (Users, Activity and Backup for Admins only), the buttons of the open page, and a menu under your name with **Account** and **Sign out**
 - Opens maximized above the panel or taskbar, and zooms out a step on smaller screens (90% around 1536×864, 80% at 1366×768), so a 14-inch laptop shows the whole app
 - No animations: screens, menus and dialogs appear at once; only the loading spinners and the loading bar move, and notes slide aside while you drag one (not with *reduce motion* on)
-- Fully offline, with bundled fonts. Only this computer can reach the app (other browsers get `403`), and the database is readable only through the app's own group (`osnotepad`)
+- **Check for updates** in the menu under your name, for Admins and Users: it shows what is new, downloads it, saves your note, installs the new version and opens it. The computer asks for its administrator password first. OSNotepad never looks for updates by itself, and installs only files with OSWORKS's signature
+- **Opens again after a crash:** the background part, the page and the window each start again by themselves, at most 3 times in 5 minutes
+- **Encrypted error log:** showing it takes the computer's administrator rights and the username and password of an OSNotepad Admin
+- Works offline, with bundled fonts. Only this computer can reach the app (other browsers get `403`), and the database is readable only through the app's own group (`osnotepad`)
 - **Terms of Service** and **Privacy Policy** (`/terms`, `/privacy`) explain what is stored, who can see it, how long it is kept and how to reach the Grievance Officer
 
 ---
@@ -108,7 +113,7 @@ Several people share one computer, each with their own sign-in, notes, history a
 | Mac with Apple Silicon (M1 or later) | `osnotepad_<version>_aarch64.pkg` |
 | Mac with an Intel chip | `osnotepad_<version>_x64.pkg` |
 
-Each file has a `.sha256` file next to it for checking the download, for example `sha256sum -c osnotepad_0.7.1_amd64.deb.sha256`.
+Each file has a `.sha256` file next to it for checking the download, for example `sha256sum -c osnotepad_0.8.0_amd64.deb.sha256`.
 
 ### Linux (`.deb`)
 
@@ -126,15 +131,15 @@ If nothing appears, the computer could not reach GitHub: check the internet conn
 With a `.deb` that is already on the computer, for example one you built, run the same script from this folder:
 
 ```sh
-bash scripts/install.sh dist/osnotepad_0.7.1_amd64.deb
+bash scripts/install.sh dist/osnotepad_0.8.0_amd64.deb
 ```
 
 Or use apt yourself. The first line puts the file where apt can read it; give apt the full path, because a bare file name is
 read as a package name:
 
 ```sh
-install -m 644 ~/Downloads/osnotepad_0.7.1_amd64.deb /tmp/
-sudo apt install /tmp/osnotepad_0.7.1_amd64.deb
+install -m 644 ~/Downloads/osnotepad_0.8.0_amd64.deb /tmp/
+sudo apt install /tmp/osnotepad_0.8.0_amd64.deb
 ```
 
 **Open.** Use **OSNotepad** in the applications menu (Office), or a terminal:
@@ -143,12 +148,22 @@ sudo apt install /tmp/osnotepad_0.7.1_amd64.deb
 osnotepad
 ```
 
-**Update.** Close OSNotepad, then install the newer version the same way, with the same command. Notes, users, history and
-backups are kept. The script also installs a rebuild with the same version number (with apt, add `--reinstall`), and refuses an
+**Update.** From 0.8.0, choose **Check for updates** in the menu under your name, then **Update now**. If this computer has no
+window that asks for its administrator password, OSNotepad shows a command for the administrator instead: `sudo osnotepad update`.
+
+To update from an earlier version, or without the internet, close OSNotepad, then install the newer version the same way, with
+the same command. Notes, users, history and backups are kept. The script also installs a rebuild with the same version number (with apt, add `--reinstall`), and refuses an
 older version than the one installed. To see the installed version:
 
 ```sh
 dpkg -s osnotepad | grep '^Version'
+```
+
+**Error log.** It is encrypted. This shows the last 200 entries, after asking for the username and password of an OSNotepad
+Admin; `--all` shows all of them:
+
+```sh
+sudo osnotepad logs
 ```
 
 **From 0.5.0 or earlier.** Earlier versions were installed as the package `osworks-notepad` (0.4.0 and 0.5.0) or
@@ -182,7 +197,7 @@ sudo apt remove osnotepad
 
 | Folder | What is in it |
 |---|---|
-| `/var/lib/osnotepad` | The notes database with its pictures and users, the daily backups, and the error log (`logs/notepad.log`) |
+| `/var/lib/osnotepad` | The notes database with its pictures and users, the daily backups, and the encrypted error log (in `logs`; `sudo osnotepad logs` shows it) |
 | `/etc/osnotepad` | The secret made for this computer |
 | `~/.local/share/OSNotepad` | The window's own data for each user: theme, remembered sign-in name, cache. No notes. Earlier versions called it `in.osworks.notepad`; the first start moves it |
 | `/tmp/OSNotepad-export-…` | Working files during an export or import, deleted right after it |
@@ -190,38 +205,38 @@ sudo apt remove osnotepad
 **Build it yourself** (needs Docker):
 
 ```sh
-scripts/build-deb.sh            # → dist/osnotepad_0.7.1_amd64.deb
+scripts/build-deb.sh            # → dist/osnotepad_0.8.0_amd64.deb
 ```
 
 ### Windows (`.exe`)
 
-**Install.** Run `osnotepad_0.7.1_x64-setup.exe` from the release. The installer is not yet code-signed, so Windows may show "Windows protected your PC": choose **More info → Run anyway**.
+**Install.** Run `osnotepad_0.8.0_x64-setup.exe` from the release. The installer is not yet code-signed, so Windows may show "Windows protected your PC": choose **More info → Run anyway**.
 
-**Build it yourself.** The installer, `osnotepad_0.7.1_x64-setup.exe`, is built in either of two ways:
+**Build it yourself.** The installer, `osnotepad_0.8.0_x64-setup.exe`, is built in either of two ways:
 
 - **On GitHub, no Windows PC needed:** Actions tab → **Windows build** → **Run workflow**, then download the `notepad-windows` artifact.
 - **On a Windows PC** with Erlang/OTP 27, Elixir 1.19, Rust (MSVC), the Tauri CLI v2 and Visual Studio Build Tools (C++):
 
   ```powershell
-  powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1   # → dist\osnotepad_0.7.1_x64-setup.exe
+  powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1   # → dist\osnotepad_0.8.0_x64-setup.exe
   ```
 
-Notes are kept in `C:\ProgramData\OSNotepad`, one folder for the PC that only OSNotepad and administrators can open. Uninstalling closes OSNotepad and deletes them, and OSNotepad's folder of every Windows user; updating asks before it closes OSNotepad, and keeps them. See [docs/windows-build.md](docs/windows-build.md).
+Notes are kept in `C:\ProgramData\OSNotepad`, one folder for the PC that only OSNotepad and administrators can open. Uninstalling closes OSNotepad and deletes them, and OSNotepad's folder of every Windows user; updating asks before it closes OSNotepad, and keeps them. From 0.8.0, **Check for updates** in the menu under your name updates it from inside. **OSNotepad Logs** in the Start menu shows the error log. See [docs/windows-build.md](docs/windows-build.md).
 
 ### macOS (`.pkg`)
 
 **Install.** Open the `.pkg` from the release: `…_aarch64.pkg` for Apple Silicon, `…_x64.pkg` for Intel.
 
-**Build it yourself.** The installer, `osnotepad_0.7.1_aarch64.pkg` (Apple Silicon) or `…_x64.pkg` (Intel), is built in either of two ways:
+**Build it yourself.** The installer, `osnotepad_0.8.0_aarch64.pkg` (Apple Silicon) or `…_x64.pkg` (Intel), is built in either of two ways:
 
 - **On GitHub, no Mac needed:** Actions tab → **macOS build** → **Run workflow** (choose `apple-silicon` or `intel`), then download the `notepad-macos-…` artifact.
 - **On a Mac** with the Xcode Command Line Tools, Erlang/OTP 27, Elixir 1.19, Rust and the Tauri CLI v2:
 
   ```sh
-  scripts/build-macos.sh   # → dist/osnotepad_0.7.1_aarch64.pkg
+  scripts/build-macos.sh   # → dist/osnotepad_0.8.0_aarch64.pkg
   ```
 
-The package is not yet signed with an Apple Developer ID, so macOS asks once to allow it (System Settings → Privacy & Security → Open Anyway). Notes are kept in `/Library/Application Support/OSNotepad`, one folder for the Mac that only OSNotepad and administrators can open. **To uninstall it,** run `sudo osnotepad uninstall` in Terminal: it asks first, then deletes the app and all of its data. Dragging the app to the Bin leaves the data. See [docs/macos-build.md](docs/macos-build.md).
+The package is not yet signed with an Apple Developer ID, so macOS asks once to allow it (System Settings → Privacy & Security → Open Anyway). Notes are kept in `/Library/Application Support/OSNotepad`, one folder for the Mac that only OSNotepad and administrators can open. **To uninstall it,** run `sudo osnotepad uninstall` in Terminal: it asks first, then deletes the app and all of its data. Dragging the app to the Bin leaves the data. From 0.8.0, **Check for updates** in the menu under your name updates it from inside. `sudo osnotepad logs` shows the error log. See [docs/macos-build.md](docs/macos-build.md).
 
 ## Forgot your password?
 
@@ -233,7 +248,7 @@ Click **Forgot password?** on the sign-in page for these steps:
 
 Keep a second Admin, or register, so you never need OSWORKS support for this. The Users page warns while only one Admin can sign in, and a banner invites Admins to register (it can be hidden for 30 days).
 
-Registration needs the internet; nothing else in OSNotepad does. If the key email cannot be sent, for example offline, OSNotepad shows the key once and emails it by itself as soon as it can: it tries again every 5 minutes while OSNotepad is open, and when it starts, with no one needing to sign in. An email that takes longer than 10 seconds is not started again: OSNotepad shows the key once, and the email still arrives. See [docs/registration-api.md](docs/registration-api.md).
+Only registration and **Check for updates** need the internet. If the key email cannot be sent, for example offline, OSNotepad shows the key once and emails it by itself as soon as it can: it tries again every 5 minutes while OSNotepad is open, and when it starts, with no one needing to sign in. An email that takes longer than 10 seconds is not started again: OSNotepad shows the key once, and the email still arrives. See [docs/registration-api.md](docs/registration-api.md).
 
 ---
 

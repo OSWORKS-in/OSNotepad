@@ -99,6 +99,20 @@ defmodule Notepad.DesktopLinkTest do
     refute log =~ String.duplicate("x", 200)
   end
 
+  test "logs that the window before this one crashed" do
+    start_shell()
+
+    log =
+      capture_log(fn ->
+        desktop = start_desktop()
+        assert_receive _ready
+        ElixirKit.PubSub.broadcast(@shell, "reopened", "reopened")
+        _ = wait_for_log(desktop)
+      end)
+
+    assert log =~ "opened again, because the window before this one crashed"
+  end
+
   test "does nothing without a window" do
     assert Desktop.start_link(window?: false) == :ignore
   end

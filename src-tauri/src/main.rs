@@ -14,9 +14,14 @@
 //! When the backend stops by itself, it is started again on the same port with a new
 //! channel and the same token, and the open page connects again (restart.rs).
 //!
+//! When the page crashes, it is loaded again (page.rs). When this whole program crashes,
+//! a second copy of it, which only waits for that, opens OSNotepad again (watch.rs).
+//!
 //! Closing the window first waits until the open note is saved (closing.rs).
 //! Then it asks the backend to stop ("shutdown"), waits a few seconds, and only
 //! then kills it.
+//!
+//! When a new version was downloaded, it starts the program that installs it (update.rs).
 //!
 //! On Windows the window also saves and opens files in the person's own folders
 //! for the backend, which cannot open those itself (files.rs).
@@ -28,14 +33,18 @@ mod closing;
 #[cfg(any(windows, test))]
 mod files;
 mod folders;
+mod page;
 mod restart;
+mod update;
+mod watch;
 
 use std::io;
 use std::net::TcpStream;
+use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use elixirkit::PubSub;
 use serde::Deserialize;
@@ -43,7 +52,8 @@ use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder,
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 use backend::Backend;
-use restart::Restarts;
+use restart::{Limit, Restarts};
+use watch::Opened;
 
 const WINDOW: &str = "main";
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -61,6 +71,11 @@ struct Shell {
     stopping: AtomicBool,
     /// The user closed the window and the page is still saving.
     closing: AtomicBool,
+    opened: Opened,
+    /// How often the page was loaded again after it crashed.
+    page_loads: Mutex<Limit>,
+    /// The program that installs an update, while it runs.
+    updater: Mutex<Option<Child>>,
 }
 
 #[derive(Deserialize)]
@@ -70,6 +85,11 @@ struct Ready {
 }
 
 fn main() {
+    let opened = match watch::role(std::env::args_os().skip(1)) {
+        watch::Role::Watcher(times) => return watch::run(times),
+        watch::Role::Window(opened) => opened,
+    };
+
     // Draw pages with Skia on the CPU instead of through the GPU path. On the
     // target PC (4 GB, Xfce, no GPU driver to speak of) this lowers the web
     // process's memory by 20-45 MB and looks the same (NFR-05; see
@@ -86,9 +106,17 @@ fn main() {
         port: AtomicU16::new(0),
         stopping: AtomicBool::new(false),
         closing: AtomicBool::new(false),
+        opened,
+        page_loads: Mutex::default(),
+        updater: Mutex::default(),
     });
 
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate({
+        let shell = shell.clone();
+        move |webview| page::crashed(webview.app_handle(), &shell)
+    });
     #[cfg(target_os = "macos")]
     let builder = builder.menu(mac_menu).on_menu_event(|app, event| {
         if event.id() == QUIT {
@@ -106,6 +134,8 @@ fn main() {
             let shell = shell.clone();
             move |app| {
                 open_window(app.handle(), &shell)?;
+                // Not earlier: a window that cannot open must not be opened again.
+                watch::start(&shell.opened);
                 start_backend(app.handle(), &shell);
                 Ok(())
             }
@@ -115,6 +145,7 @@ fn main() {
 
     app.run(move |_app, event| {
         if let RunEvent::Exit = event {
+            watch::bye();
             stop_backend(&shell);
         }
     });
@@ -146,15 +177,17 @@ fn open_window(app: &AppHandle, shell: &Arc<Shell>) -> tauri::Result<()> {
     window.show()?;
 
     let this = window.clone();
-    let shell = shell.clone();
+    let state = shell.clone();
     window.on_window_event(move |event| match event {
         // Moved to a screen with another scale: size the page for that screen.
         WindowEvent::ScaleFactorChanged { .. } => scale_to_screen(&this),
-        WindowEvent::CloseRequested { api, .. } if closing::hold(&this, &shell) => {
+        WindowEvent::CloseRequested { api, .. } if closing::hold(&this, &state) => {
             api.prevent_close();
         }
         _ => {}
     });
+
+    page::watch(&window, shell)?;
 
     // One window showing one live page needs no back/forward page cache and
     // only a small memory cache: tell WebKit it is a document viewer.
@@ -267,7 +300,7 @@ fn keep_running(app: &AppHandle, shell: &Arc<Shell>) {
 
     while let Some(end) = run_backend(app, shell, &token, port, before.as_deref()) {
         eprintln!("osnotepad: the backend stopped ({})", end.how);
-        let Some(next) = restarts.next(Instant::now(), end.port) else {
+        let Some(next) = restarts.next(SystemTime::now(), end.port) else {
             fail(
                 app,
                 shell,
@@ -304,7 +337,7 @@ fn run_backend(
     port: u16,
     before: Option<&str>,
 ) -> Option<End> {
-    let (link, ready) = match open_link(token) {
+    let (link, ready) = match open_link(app, shell, token) {
         Ok(opened) => opened,
         Err(error) => {
             fail(app, shell, could_not_start(&error.to_string()));
@@ -364,7 +397,11 @@ fn run_backend(
 
 /// Opens a channel for one backend: ElixirKit's accepts only one connection in its
 /// life. The receiver gets the backend's port when it is ready.
-fn open_link(token: &str) -> io::Result<(PubSub, mpsc::Receiver<u16>)> {
+fn open_link(
+    app: &AppHandle,
+    shell: &Arc<Shell>,
+    token: &str,
+) -> io::Result<(PubSub, mpsc::Receiver<u16>)> {
     let link = PubSub::listen("tcp://127.0.0.1:0")?;
     let (sender, receiver) = mpsc::channel();
     // Our own backend is at the other end of this channel.
@@ -372,15 +409,15 @@ fn open_link(token: &str) -> io::Result<(PubSub, mpsc::Receiver<u16>)> {
 
     #[cfg(windows)]
     {
-        let (answers, proved) = (link.clone(), proved.clone());
-        link.subscribe("files", move |payload| {
-            if proved.load(Ordering::SeqCst) {
-                on_files(&answers, payload);
-            } else {
-                eprintln!("osnotepad: ignored a \"files\" message before \"ready\"");
-            }
+        let answers = link.clone();
+        listen(&link, "files", &proved, move |payload| {
+            on_files(&answers, payload)
         });
     }
+    let (app, shell) = (app.clone(), shell.clone());
+    listen(&link, "update", &proved, move |payload| {
+        update::start(&app, &shell, payload)
+    });
 
     let token = token.to_owned();
     link.subscribe("ready", move |payload| {
@@ -390,6 +427,23 @@ fn open_link(token: &str) -> io::Result<(PubSub, mpsc::Receiver<u16>)> {
         }
     });
     Ok((link, receiver))
+}
+
+/// Listens to a topic once the backend has `proved` that it is ours.
+fn listen(
+    link: &PubSub,
+    topic: &'static str,
+    proved: &Arc<AtomicBool>,
+    act: impl Fn(&[u8]) + Send + 'static,
+) {
+    let proved = proved.clone();
+    link.subscribe(topic, move |payload| {
+        if proved.load(Ordering::SeqCst) {
+            act(payload);
+        } else {
+            eprintln!("osnotepad: ignored a \"{topic}\" message before \"ready\"");
+        }
+    });
 }
 
 /// Ends a channel that its backend never used: it would wait for a connection for
@@ -468,11 +522,21 @@ fn on_ready(
     token: &str,
     before: Option<&str>,
 ) {
-    let same_port = shell.port.swap(port, Ordering::SeqCst) == port;
+    let last_port = shell.port.swap(port, Ordering::SeqCst);
+    let same_port = last_port == port;
     *shell.link.lock().unwrap() = Some(link.clone());
 
     if let Some(how) = before {
         let _ = link.broadcast("restarted", format!("restarted {how}").as_bytes());
+    }
+    if last_port == 0 {
+        let _ = match &shell.opened {
+            Opened::ByPerson => Ok(()),
+            Opened::AfterCrash(_) => link.broadcast("reopened", b"reopened"),
+            Opened::AfterFailedUpdate(word) => {
+                link.broadcast(update::STATE, format!("failed {word}").as_bytes())
+            }
+        };
     }
 
     let Some(window) = app.get_webview_window(WINDOW) else {

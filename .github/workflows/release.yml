@@ -38,6 +38,8 @@ env:
   # The registration service's address, built into the app: the repository
   # variable NOTEPAD_REGISTRATION_URL (Settings → Secrets and variables → Actions).
   NOTEPAD_REGISTRATION_URL: ${{ vars.NOTEPAD_REGISTRATION_URL }}
+  # Where the built app looks for updates: the newest release of this repository.
+  NOTEPAD_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/
 
 jobs:
   check:
@@ -92,6 +94,18 @@ jobs:
               bad=1
             fi
           done
+          # OSNotepad shows this text before it updates, and checks the signature with
+          # this key (docs/releasing.md).
+          whats_new=$(grep -Ev '^(#|[[:space:]]*$)' packaging/whats-new.txt || true)
+          if [ "$(printf '%s\n' "$whats_new" | head -n1)" != "$version" ] ||
+            [ "$(printf '%s\n' "$whats_new" | wc -l)" -lt 2 ]; then
+            echo "::error file=packaging/whats-new.txt::packaging/whats-new.txt does not say what is new in $version."
+            bad=1
+          fi
+          if ! grep -Eq '^[A-Za-z0-9+/]{43}=$' packaging/update-key.pub; then
+            echo "::error file=packaging/update-key.pub::There is no key for updates yet. Run scripts/make-update-key.sh, see docs/releasing.md."
+            bad=1
+          fi
           [ "$bad" = 0 ] || exit 1
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Releasing OSNotepad $version"
@@ -178,7 +192,7 @@ jobs:
       # uses it as a second Windows user, who must not be able to open its data.
       - name: Test the installer
         shell: pwsh
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: ./scripts/test-windows-install.ps1
 
       - uses: actions/upload-artifact@v4
@@ -241,10 +255,10 @@ jobs:
       - name: Build the installer
         run: scripts/build-macos.sh
 
-      # Opens the installed app on this Mac and stops its backend: OSNotepad must
-      # start it again.
+      # Opens the installed app on this Mac, stops its backend and then its window:
+      # OSNotepad must start them again. Then installs an update.
       - name: Test the installer
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: scripts/test-macos-install.sh
 
       - uses: actions/upload-artifact@v4
@@ -258,6 +272,8 @@ jobs:
     name: Publish the release
     needs: [check, linux, windows, macos]
     runs-on: ubuntu-24.04
+    # Only this job gets the key that signs updates (docs/releasing.md).
+    environment: release
     permissions:
       contents: write
     env:
@@ -295,6 +311,13 @@ jobs:
           grep -qx "VERSION=\"$VERSION\"" install.sh
           bash -n install.sh
           ls -l
+
+      # Installed apps take an update only with this signature. It stops without the
+      # key, or with another one than the app knows.
+      - name: Sign the update
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: node scripts/make-update-manifest.mjs "$VERSION" dist
 
       - name: Write the release notes
         run: |

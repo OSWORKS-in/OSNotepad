@@ -98,7 +98,7 @@ jobs:
         working-directory: src-tauri
         # Only our crates. --all also checks ElixirKit (a pinned path dependency),
         # whose style can differ from the newest rustfmt.
-        run: cargo fmt -p osnotepad -p osnotepad-backend -p osnotepad-pdf -p osnotepad-service --check
+        run: cargo fmt -p osnotepad -p osnotepad-backend -p osnotepad-pdf -p osnotepad-service -p osnotepad-updater --check
       - name: Clippy (warnings are errors)
         working-directory: src-tauri
         run: |
@@ -117,6 +117,8 @@ jobs:
       # The registration service's address, built into the app: the repository
       # variable NOTEPAD_REGISTRATION_URL (Settings → Secrets and variables → Actions).
       NOTEPAD_REGISTRATION_URL: ${{ vars.NOTEPAD_REGISTRATION_URL }}
+      # Where the built app looks for updates: the newest release of this repository.
+      NOTEPAD_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/
     steps:
       # Without the address the build would only stop after several minutes.
       - name: Check the registration address

@@ -8,6 +8,26 @@
     <span>{@error}</span>
   </div>
 
+  <div
+    :if={match?({:updated, _version}, @update)}
+    id="login-updated"
+    role="status"
+    class="callout callout-success mb-5"
+  >
+    <.icon name="hero-check-circle" class="callout-icon" />
+    <span>OSNotepad was updated to {elem(@update, 1)}.</span>
+  </div>
+  <div
+    :if={@update == :failed}
+    id="login-update-failed"
+    role="status"
+    class="callout callout-warn mb-5"
+  >
+    <.icon name="hero-exclamation-triangle" class="callout-icon" />
+    <span>The update did not work, so you still have OSNotepad {Layouts.app_version()}.
+    Your notes are safe.</span>
+  </div>
+
   <.form for={@form} id="login-form" action={~p"/login"} class="auth-form">
     <.input
       field={@form[:username]}

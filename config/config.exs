@@ -74,13 +74,20 @@ config :notepad,
   max_all_pictures_mb: 2048
 
 # Registration and recovery keys (change request B and C). The OSWORKS
-# registration service is the app's only network use; its address comes from
-# NOTEPAD_REGISTRATION_URL (.env) and is built into the installed app. A wrong
-# recovery key locks the key for 15 minutes after 5 tries (CR-C5).
+# registration service and the updates below are the app's only network use. Its
+# address comes from NOTEPAD_REGISTRATION_URL (.env) and is built into the
+# installed app. A wrong recovery key locks the key for 15 minutes after 5 tries
+# (CR-C5).
 config :notepad,
   registration_url: System.get_env("NOTEPAD_REGISTRATION_URL"),
   registration_req_options: [],
   recovery_lockout_seconds: 900
+
+# Where "Check for updates" looks, and only when someone presses it: the folder
+# that holds osnotepad-update.json (Notepad.Updates).
+config :notepad,
+  update_url: System.get_env("NOTEPAD_UPDATE_URL"),
+  update_req_options: []
 
 # Configure the endpoint
 config :notepad, NotepadWeb.Endpoint,

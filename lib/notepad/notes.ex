@@ -33,7 +33,7 @@ defmodule Notepad.Notes do
   alias Ecto.Multi
   alias Notepad.{Audit, Authz, Paging, Repo}
   alias Notepad.Audit.Change
-  alias Notepad.Notes.{Asset, Mark, Note, Pictures, Version}
+  alias Notepad.Notes.{Asset, Draft, Mark, Note, Pictures, Version}
 
   @per_page 50
   @logged_fields [:title, :body, :amount_paise]
@@ -262,19 +262,43 @@ defmodule Notepad.Notes do
 
       text = if content, do: %{"content" => content}, else: %{"body" => original.body}
       attrs = Map.put(text, "title", original.title)
-
-      images =
-        Repo.all(
-          from a in Asset,
-            where: a.note_id == ^original.id and a.id in ^asset_ids,
-            order_by: a.id
-        )
-        |> Enum.map(&%{key: to_string(&1.id), filename: &1.filename, data: &1.data})
+      images = pictures(original.id, asset_ids)
 
       insert_with_pictures(actor, note, attrs, images, "note_duplicate", %{
         "duplicate_of" => original.id
       })
     end
+  end
+
+  @doc """
+  Makes a new note of the actor's own from text they wrote in the note
+  `note_id` (nil for a new note) that could not be saved there
+  (`Notepad.Notes.Drafts.restore/2`). The pictures in it are copied if the
+  actor may still see that note, and left out otherwise.
+  """
+  @spec create_from_draft(Notepad.Accounts.User.t(), integer() | nil, map()) ::
+          {:ok, Note.t()}
+          | {:error, :forbidden | String.t() | {:not_saved, atom()}}
+          | {:error, Ecto.Changeset.t()}
+  def create_from_draft(actor, note_id, %{"content" => content} = attrs) do
+    with :ok <- Authz.authorize(actor, :create_note) do
+      original = note_id && Repo.get(Note, note_id)
+      {content, asset_ids} = unlink_pictures(content, note_id)
+
+      images =
+        if original && Authz.can?(actor, :view_note, original),
+          do: pictures(note_id, asset_ids),
+          else: []
+
+      attrs = %{attrs | "content" => content}
+      insert_with_pictures(actor, %Note{}, attrs, images, "note_create", %{})
+    end
+  end
+
+  # Pictures of a note, as insert_with_pictures/6 takes them.
+  defp pictures(note_id, asset_ids) do
+    Repo.all(from a in Asset, where: a.note_id == ^note_id and a.id in ^asset_ids, order_by: a.id)
+    |> Enum.map(&%{key: to_string(&1.id), filename: &1.filename, data: &1.data})
   end
 
   # The note, its pictures, its first version and its log entry, as one change.
@@ -993,6 +1017,11 @@ defmodule Notepad.Notes do
 
       {:ok, %{note: deleted}} =
         Multi.new()
+        # What the actor typed in it goes too; someone else's text stays theirs.
+        |> Multi.delete_all(
+          :drafts,
+          from(d in Draft, where: d.user_id == ^actor.id and d.note_id == ^note.id)
+        )
         |> Multi.delete(:note, note)
         |> Audit.log_multi(:log, actor, "note_delete", fn _ ->
           [note_id: note.id, details: %{"old" => snapshot(note)}]

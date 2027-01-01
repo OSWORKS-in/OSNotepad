@@ -43,6 +43,12 @@ defmodule NotepadWeb.NotesLive.Editor do
 
   attr :note, :any, required: true
   attr :editor_key, :string, required: true
+  attr :draft_key, :string, required: true, doc: "names this editor's draft"
+
+  attr :draft, :any,
+    default: nil,
+    doc: "unsaved text to show in place of the note's (`Notepad.Notes.Draft`)"
+
   attr :close_path, :string, required: true
   attr :confirm_delete, :boolean, required: true
   attr :conflict, :any, default: nil
@@ -148,6 +154,8 @@ defmodule NotepadWeb.NotesLive.Editor do
         data-rt-root
         data-key={@editor_key}
         data-note-id={@note.id}
+        data-draft-key={@draft_key}
+        data-unsaved={@draft && "true"}
         data-saved-label={saved_label(@note)}
         data-focus={if @note.id, do: "none", else: "title"}
       >
@@ -181,9 +189,9 @@ defmodule NotepadWeb.NotesLive.Editor do
                   aria-describedby="title-error"
                   spellcheck="true"
                   phx-no-format
-                >{@note.title}</textarea>
+                >{(@draft || @note).title}</textarea>
                 <span class="title-count" data-title-count aria-hidden="true">
-                  {String.length(@note.title || "")} / 200
+                  {String.length((@draft || @note).title || "")} / 200
                 </span>
               </div>
               <p :if={@title_error} id="title-error" class="field-error">
@@ -233,7 +241,7 @@ defmodule NotepadWeb.NotesLive.Editor do
               aria-label="Note text"
               spellcheck="true"
               data-rt-content
-            >{Doc.to_html(@note.content, @note.body || "")}</div>
+            >{Doc.to_html((@draft || @note).content, @note.body || "")}</div>
           </div>
         </div>
 

@@ -16,6 +16,11 @@ defmodule NotepadWeb.NotesLive do
   logged with the note (FR-12); each visit to a note is one edit session,
   closed when the user leaves it (`Notepad.Notes.close_edits/2`).
 
+  Text that is not saved yet is kept as a draft (`Notepad.Notes.Drafts`): the
+  hook sends `"draft"` while the user types without a pause, and a refused save
+  is kept by this page itself. What a crash left behind is offered in a line
+  under the top bar (`NotepadWeb.NotesLive.DraftBanner`).
+
   The address holds the whole state, so Back, Forward and reloading work:
 
     * `/` – the list, no note open
@@ -32,8 +37,8 @@ defmodule NotepadWeb.NotesLive do
   require Logger
 
   alias Notepad.{Authz, Drives, Export, Import, LocalTime, Notes, Registration}
-  alias Notepad.Notes.{Content, Note}
-  alias NotepadWeb.NotesLive.{Editor, Panel}
+  alias Notepad.Notes.{Content, Drafts, Note}
+  alias NotepadWeb.NotesLive.{DraftBanner, Editor, Panel}
 
   @panel_tabs ~w(outline info history)
   # What a new note is called when it is written without a title.
@@ -51,6 +56,9 @@ defmodule NotepadWeb.NotesLive do
       title={screen_title(@admin?)}
       bare
     >
+      <:notice :if={@drafts != []}>
+        <DraftBanner.draft_banner drafts={@drafts} confirm={@confirm_delete_draft} />
+      </:notice>
       <:actions>
         <%!-- Two plain buttons; on narrow windows, the More menu (.more-menu in osworks-ui.css). --%>
         <div
@@ -239,6 +247,8 @@ defmodule NotepadWeb.NotesLive do
               <Editor.pane
                 note={@note}
                 editor_key={@editor_key}
+                draft_key={@draft_key}
+                draft={@draft}
                 close_path={list_path(@q, @sort, @page.page)}
                 confirm_delete={@confirm_delete}
                 conflict={@conflict}
@@ -991,11 +1001,13 @@ defmodule NotepadWeb.NotesLive do
      |> assign(:note, nil)
      |> assign(:editor_key, nil)
      |> assign(:shown_editor, shown_editor(socket))
+     |> assign(draft_key: nil, draft: nil)
      |> assign(:reloads, 0)
      |> assign(:conflict, nil)
      |> assign(title_error: nil)
      |> assign(can_edit: false, can_delete: false)
      |> assign(:confirm_delete, false)
+     |> load_drafts()
      |> assign(:panel_open, panel_open?(socket, session))
      |> assign(:panel_tab, "outline")
      |> assign(:preview, nil)
@@ -1045,18 +1057,35 @@ defmodule NotepadWeb.NotesLive do
            get_connect_params(socket)["editor"],
          [_, number] <-
            Regex.run(~r/\A(?:new|[0-9]{1,18})(?:-r([0-9]{1,9}))?\z/, key, capture: [0, 1]) do
-      %{key: key, note: note, reloads: if(number == "", do: 0, else: String.to_integer(number))}
+      draft = get_connect_params(socket)["editor"]["draft"]
+
+      %{
+        key: key,
+        note: note,
+        reloads: if(number == "", do: 0, else: String.to_integer(number)),
+        draft_key: if(Drafts.key?(draft), do: draft, else: Drafts.new_key())
+      }
     else
       _ -> nil
     end
   end
 
-  # The key and the count of the editor the page still shows, if it is on this
-  # note; else a new one.
+  # The keys and the count of the editor the page still shows, if it is on this
+  # note; else new ones.
   defp editor_for(%{assigns: %{shown_editor: %{note: note} = shown}}, note, _key, count),
-    do: {shown.key, max(shown.reloads, count)}
+    do: {shown.key, max(shown.reloads, count), shown.draft_key}
 
-  defp editor_for(_socket, _note, key, count), do: {key, count}
+  defp editor_for(_socket, _note, key, count), do: {key, count, Drafts.new_key()}
+
+  # The drafts to offer: not the one of the editor that is open.
+  defp load_drafts(socket) do
+    %{current_user: user, draft_key: key, shown_editor: shown} = socket.assigns
+
+    drafts =
+      if connected?(socket), do: Drafts.list(user, key || (shown && shown.draft_key)), else: []
+
+    assign(socket, drafts: drafts, confirm_delete_draft: false)
+  end
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -1188,12 +1217,12 @@ defmodule NotepadWeb.NotesLive do
   defp open(socket, :new, _params) do
     n = socket.assigns.reloads + 1
     key = if socket.assigns.editor_key, do: "new-r#{n}", else: "new"
-    {key, n} = editor_for(socket, "", key, n)
+    {key, n, draft_key} = editor_for(socket, "", key, n)
 
     {:ok,
      socket
      |> assign(:reloads, n)
-     |> show_note(%Note{pinned: false, starred: false}, "New note", key)}
+     |> show_note(%Note{pinned: false, starred: false}, "New note", key, draft_key)}
   end
 
   defp open(%{assigns: %{note_key: key}} = socket, :edit, %{"id" => key}), do: {:ok, socket}
@@ -1201,12 +1230,12 @@ defmodule NotepadWeb.NotesLive do
   defp open(socket, :edit, %{"id" => id}) do
     with {:ok, note} <- Notes.get_note(socket.assigns.current_user, id) do
       id = to_string(note.id)
-      {key, n} = editor_for(socket, id, id, socket.assigns.reloads)
-      {:ok, socket |> assign(:reloads, n) |> show_note(note, note.title, key)}
+      {key, n, draft_key} = editor_for(socket, id, id, socket.assigns.reloads)
+      {:ok, socket |> assign(:reloads, n) |> show_note(note, note.title, key, draft_key)}
     end
   end
 
-  defp show_note(socket, note, title, editor_key) do
+  defp show_note(socket, note, title, editor_key, draft_key \\ Drafts.new_key()) do
     user = socket.assigns.current_user
     socket = end_session(socket)
 
@@ -1215,6 +1244,7 @@ defmodule NotepadWeb.NotesLive do
     |> assign(:note, note)
     |> assign(:note_key, if(note.id, do: to_string(note.id), else: "new"))
     |> assign(editor_key: editor_key, shown_editor: nil)
+    |> assign(draft_key: draft_key, draft: nil)
     |> assign(:can_edit, note.id == nil or Authz.can?(user, :edit_note, note))
     |> assign(:can_delete, note.id != nil and Authz.can?(user, :delete_note, note))
     |> assign(conflict: nil, title_error: nil)
@@ -1228,6 +1258,7 @@ defmodule NotepadWeb.NotesLive do
     |> end_session()
     |> assign(:page_title, "Notes")
     |> assign(note: nil, note_key: nil, editor_key: nil, shown_editor: nil)
+    |> assign(draft_key: nil, draft: nil)
     |> assign(conflict: nil, title_error: nil, preview: nil)
     |> assign(:confirm_delete, false)
     |> select(nil)
@@ -1271,6 +1302,7 @@ defmodule NotepadWeb.NotesLive do
     |> assign(:note, note)
     |> assign(:page_title, note.title)
     |> assign(:editor_key, "#{note.id}-r#{n}")
+    |> assign(draft_key: Drafts.new_key(), draft: nil)
     |> assign(conflict: nil, title_error: nil, preview: nil)
     |> load_tab()
   end
@@ -1314,6 +1346,64 @@ defmodule NotepadWeb.NotesLive do
 
   def handle_event("autosave", _params, socket), do: {:reply, %{status: "stale"}, socket}
 
+  # Typed text that no save took yet. It changes nothing on the page.
+  def handle_event("draft", %{"key" => key} = params, %{assigns: %{editor_key: key}} = socket)
+      when is_binary(key) do
+    {:reply, %{status: keep_draft(socket, params)}, socket}
+  end
+
+  def handle_event("draft", _params, socket), do: {:reply, %{status: "stale"}, socket}
+
+  # The typed text was taken back, or the user goes on without saving.
+  def handle_event("discard_draft", %{"key" => key}, %{assigns: %{editor_key: key}} = socket)
+      when is_binary(key) do
+    drop_draft(socket)
+    {:reply, %{}, socket}
+  end
+
+  def handle_event("discard_draft", _params, socket), do: {:reply, %{}, socket}
+
+  def handle_event("restore_draft", %{"id" => id}, socket) do
+    user = socket.assigns.current_user
+
+    case Drafts.restore(user, id) do
+      {:ok, where, restored} ->
+        {:ok, note} = Notes.get_note(user, restored.id)
+
+        message =
+          if where == :same,
+            do: "Restored.",
+            else: "Restored as a new note. No other note was changed."
+
+        {:noreply, socket |> put_flash(:info, message) |> open_restored(note, nil)}
+
+      {:unsaved, %Note{id: nil} = note, draft} ->
+        {:noreply, open_restored(socket, note, draft)}
+
+      {:unsaved, %Note{id: note_id}, draft} ->
+        {:ok, note} = Notes.get_note(user, note_id)
+        {:noreply, open_restored(socket, note, draft)}
+
+      {:error, :not_found} ->
+        {:noreply, socket |> put_flash(:error, "That text is no longer there.") |> load_drafts()}
+
+      {:error, _reason} ->
+        {:noreply,
+         put_flash(socket, :error, "That text could not be restored just now. Try again.")}
+    end
+  end
+
+  def handle_event("ask_delete_draft", _params, socket),
+    do: {:noreply, assign(socket, :confirm_delete_draft, true)}
+
+  def handle_event("cancel_delete_draft", _params, socket),
+    do: {:noreply, assign(socket, :confirm_delete_draft, false)}
+
+  def handle_event("delete_draft", %{"id" => id}, socket) do
+    Drafts.delete(socket.assigns.current_user, id)
+    {:noreply, load_drafts(socket)}
+  end
+
   def handle_event("keep_mine", _params, socket) do
     case Notes.get_note(socket.assigns.current_user, socket.assigns.note.id) do
       {:ok, note} ->
@@ -1330,6 +1420,7 @@ defmodule NotepadWeb.NotesLive do
   def handle_event("load_theirs", _params, socket) do
     case Notes.get_note(socket.assigns.current_user, socket.assigns.note.id) do
       {:ok, note} ->
+        drop_draft(socket)
         {:noreply, socket |> reopen(note) |> put_flash(:info, "Showing the latest version.")}
 
       {:error, reason} ->
@@ -1634,11 +1725,12 @@ defmodule NotepadWeb.NotesLive do
           replace: true
         )
 
+      drop_draft(socket)
       {:reply, saved_reply(note), socket}
     else
-      {:error, %Ecto.Changeset{} = changeset} -> invalid(socket, changeset)
+      {:error, %Ecto.Changeset{} = changeset} -> invalid(socket, changeset, attrs)
       {:error, {:not_saved, _step}} -> not_saved_reply(socket)
-      {:error, reason} -> gone(socket, reason)
+      {:error, reason} -> gone(socket, reason, attrs)
     end
   end
 
@@ -1648,6 +1740,7 @@ defmodule NotepadWeb.NotesLive do
 
     case Notes.autosave(user, before.id, attrs, before.lock_version) do
       {:ok, %Note{lock_version: same}} when same == before.lock_version ->
+        drop_draft(socket)
         {:reply, saved_reply(before), assign(socket, conflict: nil, title_error: nil)}
 
       {:ok, updated} ->
@@ -1668,20 +1761,61 @@ defmodule NotepadWeb.NotesLive do
           |> refresh_row(note)
           |> refresh_tab()
 
+        drop_draft(socket)
         {:reply, saved_reply(note), socket}
 
       {:error, {:conflict, by}} ->
+        keep_draft(socket, attrs)
         {:reply, %{status: "conflict", by: by}, assign(socket, :conflict, by)}
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        invalid(socket, changeset)
+        invalid(socket, changeset, attrs)
 
       {:error, {:not_saved, _step}} ->
         not_saved_reply(socket)
 
       {:error, reason} ->
-        gone(socket, reason)
+        gone(socket, reason, attrs)
     end
+  end
+
+  # The open editor's text as a draft, and that draft away again. The save it
+  # goes with is already done or refused, so a draft that cannot be written is
+  # only logged: it must not look as if that save failed.
+  defp keep_draft(%{assigns: %{note: note, current_user: user, draft_key: key}}, attrs) do
+    case Drafts.save(user, key, note, attrs) do
+      {:ok, _draft} -> "kept"
+      {:error, _reason} -> "refused"
+    end
+  rescue
+    error in [Exqlite.Error, DBConnection.ConnectionError, Postgrex.Error] ->
+      Logger.warning("a draft could not be kept: " <> Exception.message(error))
+      "retry"
+  end
+
+  defp drop_draft(%{assigns: %{current_user: user, draft_key: key}}) do
+    Drafts.delete_key(user, key)
+  rescue
+    error in [Exqlite.Error, DBConnection.ConnectionError, Postgrex.Error] ->
+      Logger.warning("a draft could not be deleted: " <> Exception.message(error))
+      :ok
+  end
+
+  # Shows a restored draft: saved in `note`, or (with `draft`) as unsaved text
+  # in the editor, which then goes on with that same draft.
+  defp open_restored(socket, note, draft) do
+    n = socket.assigns.reloads + 1
+    {name, title} = if note.id, do: {note.id, note.title}, else: {"new", "New note"}
+    draft_key = if draft, do: draft.key, else: Drafts.new_key()
+    %{q: q, sort: sort, page: page} = socket.assigns
+
+    socket
+    |> assign(:reloads, n)
+    |> show_note(note, title, "#{name}-r#{n}", draft_key)
+    |> assign(:draft, draft)
+    |> load_drafts()
+    |> reload_list()
+    |> push_patch(to: self_path(to_string(name), q, sort, page.page))
   end
 
   defp saved_reply(note) do
@@ -1691,7 +1825,8 @@ defmodule NotepadWeb.NotesLive do
   # The save was refused: the reply names every reason, in the order the
   # fields are on screen. The text's own reasons are whole sentences
   # (Notepad.Notes.Content.clean/2); other fields get their name in front.
-  defp invalid(socket, changeset) do
+  defp invalid(socket, changeset, attrs) do
+    keep_draft(socket, attrs)
     title_error = field_error(changeset, :title)
 
     reasons =
@@ -1745,8 +1880,9 @@ defmodule NotepadWeb.NotesLive do
     end
   end
 
-  defp gone(socket, reason) do
-    {:reply, %{status: "gone"}, refuse(socket, reason)}
+  defp gone(socket, reason, attrs) do
+    keep_draft(socket, attrs)
+    {:reply, %{status: "gone"}, socket |> refuse(reason) |> load_drafts()}
   end
 
   # The note was deleted or taken away meanwhile: say so and show the list.

@@ -57,6 +57,7 @@ Xfce menu → OSNotepad (Tauri window, runs as the signed-in OS user)
 - **Audit:** every note change is saved together with its log entry in one transaction, and the log records old and new values. The app offers no way to change or delete log entries (FR-12 to FR-14).
 - **Crash safety:** SQLite runs in WAL mode with full sync, and we test it by killing the app and powering off the PC mid-save (NFR-07, AT-10).
 - **No telemetry; the network only for optional registration** (NFR-02, NFR-10, as changed by the change request of 19 Dec 2026). OSNotepad connects to the internet only when an Admin registers, verifies or changes the email, unregisters, or when a recovery key is emailed. Notes, users and passwords are never sent. Without registering, OSNotepad makes no network connections.
+- **Proposed for 0.8.0: updates from inside the app** (NFR-02, NFR-10; see point 8 in section 4). This is a second use of the internet, and only when someone presses **Check for updates**. Nothing is looked up by itself, and no notes, users or install number are sent. An update is installed only with OSWORKS's signature and the administrator password of the computer.
 
 ## 4. Points we would like you to confirm
 
@@ -67,6 +68,7 @@ Xfce menu → OSNotepad (Tauri window, runs as the signed-in OS user)
 5. **"Total of the amounts listed" (FR-09).** We show both the total for the current page and the total for all notes that match the search. Please tell us if you want only one of them.
 6. **Amounts.** We do not allow negative amounts, and we cap an amount at 11 digits of rupees. Please tell us if refunds or credits need negative amounts.
 7. **Elixir version.** ElixirKit requires Elixir 1.19 or later. This meets NFR-11 (1.16 or later), but it is newer than the Elixir that Debian 13 packages. The `.deb` bundles its own runtime, so nothing extra is installed on the PC.
+8. **Updates over the internet (NFR-02, NFR-10).** From 0.8.0 there is a **Check for updates** button for Admins and Users. It contacts GitHub, where the releases are, only when somebody presses it; GitHub then sees the internet address of the computer. PCs without internet are updated with the `.deb`, as before. Do you agree to this second use of the internet?
 
 ## 5. Plan and timeline
 

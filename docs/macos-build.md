@@ -19,8 +19,9 @@ There are two ways to build it. Both give the same file.
    **notepad-macos-apple-silicon** (or **notepad-macos-intel**) under *Artifacts*. It is a zip that holds the `.pkg`.
 
 The workflow (`.github/workflows/macos.yml`) only runs when started this way. It runs the same script as below on a
-GitHub-hosted Mac (macOS 15), then installs the package there and tests that OSNotepad goes on when its backend stops
-(`scripts/test-macos-install.sh`, which refuses to run on any other Mac). Its Erlang/OTP comes from `erlef/otp_builds`,
+GitHub-hosted Mac (macOS 15), then installs the package there and tests it (`scripts/test-macos-install.sh`, which refuses to run on any other Mac):
+OSNotepad must go on when its backend stops, open again when its window is ended by force, keep its error log unreadable, and
+install an update. The update is signed with a key that the test makes and throws away. Its Erlang/OTP comes from `erlef/otp_builds`,
 which links OpenSSL into the VM, so the app does not need Homebrew or anything else on the Mac it is installed on.
 
 macOS minutes on GitHub are free for public repositories; for private ones they count about ten times Linux minutes.
@@ -70,8 +71,16 @@ give to other people, build on GitHub, or install Erlang/OTP from <https://githu
 3. Start **OSNotepad** from Launchpad or the Applications folder. The first person to open it creates the Admin
    account, exactly as on Linux.
 
-**Updating.** Close OSNotepad for every user of the Mac and open the newer `.pkg`. If OSNotepad is still open, the installer
-asks for this first. The notes, users and backups are kept.
+**Updating from inside (0.8.0 and later).** In the menu under your name, choose **Check for updates**, then **Update now**.
+macOS asks for an administrator's password. OSNotepad then saves the open note, closes, installs the new version and opens
+it. If another user of the Mac has OSNotepad open, it says so and changes nothing. There is no **Open Anyway** step: the
+file does not come through a browser, and OSNotepad checks OSWORKS's signature on it itself.
+
+**Updating with the package.** Close OSNotepad for every user of the Mac and open the newer `.pkg`. If OSNotepad is still open,
+the installer asks for this first. The notes, users and backups are kept.
+
+**After a crash** OSNotepad opens again by itself, at most 3 times in 5 minutes. Sign in, and it offers the text that was not
+saved.
 
 The first update from a version that shared the data folder (section 4) also closes that folder to other programs and makes a
 new secret. Everyone then signs in once more. If a new recovery key was still waiting to be emailed, an Admin sends a new
@@ -99,10 +108,13 @@ folder.
 |---|---|
 | Notes database, images, daily backups | `/Library/Application Support/OSNotepad` (one for the Mac; only OSNotepad and administrators can open it) |
 | The app's secret (`secret_key_base`) | `/Library/Application Support/OSNotepad/secret_key_base`, made by the installer |
-| Error log (one for the Mac) | `/Library/Application Support/OSNotepad/logs/notepad.log`. An administrator can open it with `sudo` |
+| Error log (one for the Mac) | `/Library/Application Support/OSNotepad/logs`: `notepad.elog` is encrypted, `stops.log` holds only when and how the backend stopped. To read the encrypted one, see below the table |
 | The window's own data: theme, remembered sign-in name, cache (one per macOS user) | `in.osworks.osnotepad` in the WebKit, Caches and HTTPStorages folders of `~/Library`. macOS names these after the app's identifier (`in.osworks.notepad` in earlier versions; the first start moves them) |
 | Working files during an export or import | `/tmp/OSNotepad-export-…`, deleted right after it |
 | The program | `/Applications/OSNotepad.app` |
+
+`sudo osnotepad logs` shows the encrypted error log. It asks for the username and password of an OSNotepad Admin, and
+shows the last 200 entries, or all of them with `--all`.
 
 The installer makes a hidden group, `_osnotepad`, that no person belongs to. It gives only that group the data folder, and
 makes the secret once (64 random bytes), which the group can read but not change. An update keeps both. If the folder is
@@ -147,8 +159,11 @@ On GitHub, the certificate and passwords go into repository secrets. This is not
 
 A package built on GitHub was installed and used on a real Mac. Its backend stopped there once, for a reason that is not known.
 From 0.7.1 OSNotepad starts its backend again and writes the reason to
-`/Library/Application Support/OSNotepad/logs/notepad.log`. The GitHub workflow tests this with the installed package, but it
+`/Library/Application Support/OSNotepad/logs/stops.log`. The GitHub workflow tests this with the installed package, but it
 cannot sign in or type in a note: check that on a Mac.
+
+Check these on a Mac too, because no automatic test can: the password window of **Update now** and what happens when it is
+cancelled, `sudo osnotepad logs` with the password of an OSNotepad Admin, and restoring a draft after **Force Quit**.
 
 The Elixir code paths for macOS (volumes, data folder) have unit tests, and the Rust code is type-checked for macOS. Before a
 release, check on a Mac with two users that the second user can use the app but cannot open the data folder. The acceptance

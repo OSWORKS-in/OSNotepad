@@ -12,9 +12,16 @@ defmodule Notepad.Release do
 
   With no arguments it asks which Admin to recover. For OSWORKS technical
   support only; how to use it is in the internal support guide, not here.
+
+  ## The log
+
+  `logs/1` shows the app's encrypted log (`Notepad.LogFile`) to an Admin. The
+  wrappers (`packaging/osnotepad`, `packaging/windows/logs.cmd`) check for the
+  computer's administrator rights too, and ask for the username and password.
+  They pass these on through standard input, where no other program can see them.
   """
 
-  alias Notepad.{Accounts, LocalTime, Repo}
+  alias Notepad.{Accounts, LocalTime, LogFile, Repo}
   alias Notepad.Accounts.User
 
   @doc """
@@ -45,27 +52,32 @@ defmodule Notepad.Release do
         2
 
       mode ->
-        Application.load(:notepad)
+        with_database(fn -> recover(mode) end)
+    end
+  end
 
-        if database_missing?() do
-          not_set_up()
-        else
-          # As at app start: keep the database files writable by the osnotepad group.
-          Notepad.DataFiles.prepare_installed()
+  # Runs `fun` with only the database started.
+  defp with_database(fun) do
+    Application.load(:notepad)
 
-          {:ok, code, _apps} =
-            Ecto.Migrator.with_repo(
-              Repo,
-              fn repo ->
-                # An update that was installed but not opened yet.
-                Ecto.Migrator.run(repo, :up, all: true, log: false)
-                recover(mode)
-              end,
-              pool_size: Repo.migration_pool_size()
-            )
+    if database_missing?() do
+      not_set_up()
+    else
+      # As at app start: keep the database files writable by the osnotepad group.
+      Notepad.DataFiles.prepare_installed()
 
-          code
-        end
+      {:ok, result, _apps} =
+        Ecto.Migrator.with_repo(
+          Repo,
+          fn repo ->
+            # An update that was installed but not opened yet.
+            Ecto.Migrator.run(repo, :up, all: true, log: false)
+            if Repo.exists?(User), do: fun.(), else: not_set_up()
+          end,
+          pool_size: Repo.migration_pool_size()
+        )
+
+      result
     end
   end
 
@@ -99,11 +111,7 @@ defmodule Notepad.Release do
     1
   end
 
-  defp recover(mode) do
-    if Repo.exists?(User), do: choose(mode), else: not_set_up()
-  end
-
-  defp choose(:interactive) do
+  defp recover(:interactive) do
     admins = Accounts.list_admins()
     can_add? = not Enum.any?(admins, & &1.active)
 
@@ -145,7 +153,7 @@ defmodule Notepad.Release do
     end
   end
 
-  defp choose(target), do: apply_recovery(target)
+  defp recover(target), do: apply_recovery(target)
 
   defp pick(admins, answer) do
     case Integer.parse(answer) do
@@ -208,6 +216,97 @@ defmodule Notepad.Release do
         1
     end
   end
+
+  @shown 200
+
+  @doc """
+  Shows the log and stops the VM with its exit code: 0 when it was shown, 1 when
+  not, 2 for a usage error.
+  """
+  @spec logs([String.t()]) :: :ok | no_return()
+  def logs(argv) do
+    case run_logs(argv) do
+      0 -> :ok
+      code -> System.halt(code)
+    end
+  end
+
+  @doc "`logs/1` without stopping the VM; returns the exit code."
+  @spec run_logs([String.t()]) :: non_neg_integer()
+  def run_logs(argv) do
+    case argv do
+      [] -> with_database(fn -> show_logs(:last) end)
+      ["--all"] -> with_database(fn -> show_logs(:all) end)
+      _ -> logs_usage()
+    end
+  rescue
+    # No password can be checked without the database.
+    error in [Exqlite.Error, DBConnection.ConnectionError] ->
+      note("The notes could not be opened, so the password cannot be checked.")
+      note("Why OSNotepad stopped is in stops.log: #{log_dir()}")
+      note(Exception.message(error))
+      1
+  end
+
+  defp logs_usage do
+    note("""
+    Usage: osnotepad logs [--all]
+
+    Shows OSNotepad's log. It asks for the username and password of an Admin.
+      (no options)   the last #{@shown} entries
+      --all          everything; add "> file.txt" to save it in a file\
+    """)
+
+    2
+  end
+
+  defp show_logs(which) do
+    {username, password} = read_login()
+    details = %{"shown" => if(which == :all, do: "all", else: "last #{@shown}")}
+
+    case Accounts.check_log_reader(username, password, details) do
+      {:ok, _user} ->
+        {entries, unreadable} = LogFile.read(log_dir())
+        entries = if which == :all, do: entries, else: Enum.take(entries, -@shown)
+        Enum.each(entries, &IO.write(printable(&1)))
+        if entries == [], do: note("The log is empty.")
+        if unreadable > 0, do: note("#{unreadable} entries could not be read.")
+        0
+
+      {:error, {:locked, until}} ->
+        note("Too many wrong passwords. Try again after #{LocalTime.format(until)}.")
+        1
+
+      {:error, :refused} ->
+        note("The log was not opened. It needs the username and password of an active Admin,")
+        note("who has already chosen their own password.")
+        1
+    end
+  end
+
+  # The wrapper sends one line: a mark, then the username and the password in
+  # Base64, so that every letter arrives as it was typed on every system. A
+  # console may add something before it.
+  defp read_login do
+    with line when is_binary(line) <- IO.gets(""),
+         [_, username, password] <-
+           Regex.run(~r{osnotepad-login:([A-Za-z0-9+/=]*):([A-Za-z0-9+/=]*)}, line),
+         {:ok, username} <- Base.decode64(username),
+         {:ok, password} <- Base.decode64(password),
+         true <- String.valid?(username) and String.valid?(password) do
+      {username, password}
+    else
+      _ -> {"", ""}
+    end
+  end
+
+  # Messages do not go into a file that the log is saved to.
+  defp note(text), do: IO.puts(:stderr, text)
+
+  # An entry could otherwise send commands to the terminal.
+  defp printable(text), do: String.replace(text, ~r/[^\P{C}\n\t]/u, "?")
+
+  defp log_dir, do: Application.get_env(:notepad, :log_dir, "logs")
 
   defp errors(changeset) do
     changeset

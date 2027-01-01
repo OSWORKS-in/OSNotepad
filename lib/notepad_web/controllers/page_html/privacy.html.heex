@@ -8,7 +8,8 @@
 >
   <%!-- DRAFT (change request, phase 2): the registration parts of this policy wait on
        OSWORKS's legal review, and the hosting country and email provider on the client. If the registration service is
-       hosted outside India, say so under "Registration with OSWORKS". --%>
+       hosted outside India, say so under "Registration with OSWORKS".
+       DRAFT (0.8.0): the parts about updates, drafts and the error log wait on the same review. --%>
   <p>
     Your privacy matters to us. This Privacy Policy explains what information OSNotepad keeps when
     you use it, why it is needed, who can see it, how long it is kept, and the choices available to
@@ -22,8 +23,10 @@
       party, and it contains no tracking, advertising or analytics.
     </p>
     <p>
-      OSNotepad uses the internet only if an Admin chooses to register it with OSWORKS, and only for
-      the purposes described under "Registration with OSWORKS". An <strong>Admin</strong>
+      OSNotepad uses the internet only in two cases, each only when someone asks for it: if an Admin
+      chooses to register it with OSWORKS, as described under "Registration with OSWORKS", and if
+      someone looks for a new version or installs it, as described under "Updates from the
+      internet". An <strong>Admin</strong>
       is a person appointed by your organisation to manage OSNotepad. Your organisation, through its
       Admin, is responsible for the information kept in OSNotepad.
     </p>
@@ -59,6 +62,11 @@
         shows these only to you.
       </li>
       <li>
+        <strong>Drafts</strong>
+        — while you type, a copy of text that has not been saved yet, so that it is not lost if
+        OSNotepad or the computer stops. OSNotepad offers a draft only to you.
+      </li>
+      <li>
         <strong>Activity log</strong>
         — a record of the actions taken in OSNotepad, each with the time, the person and the
         computer's system. It includes:
@@ -75,6 +83,8 @@
           </li>
           <li>imports, with the name and format of the file, and the note created from it;</li>
           <li>backups and restores;</li>
+          <li>updates of OSNotepad, with the earlier and the new version;</li>
+          <li>each time the error log is opened, or opening it is refused;</li>
           <li>
             any restoration of Admin access by OSWORKS support, with the name of the computer account
             that was used.
@@ -90,6 +100,8 @@
         <strong>Error log</strong>
         — if something goes wrong, for example when a note cannot be saved, a short technical entry
         with the number of the note and the reason. It <strong>never contains the text of a note</strong>.
+        The log is encrypted. A separate short list, which is not encrypted, holds only the times at
+        which OSNotepad stopped unexpectedly and a fixed sentence about the cause.
       </li>
     </ul>
   </:section>
@@ -134,6 +146,24 @@
     </p>
   </:section>
 
+  <:section id="privacy-updates" title="Updates from the internet (optional)">
+    <p>
+      OSNotepad never looks for updates by itself. Only when someone who is signed in opens "Check
+      for updates", or chooses "Update now", does it contact GitHub, the service on which OSWORKS
+      publishes OSNotepad.
+    </p>
+    <p>
+      As with any download, GitHub can then see the internet address of this computer or its
+      network, the time, and which files are requested. OSNotepad sends no notes, names, usernames
+      or registration details with the request, and nothing is sent to OSWORKS. GitHub, Inc. is
+      based in the United States and handles this information under its own privacy statement.
+    </p>
+    <p>
+      You can use OSNotepad without this. An administrator can also install a new version from a
+      file.
+    </p>
+  </:section>
+
   <:section id="privacy-use" title="How the information is used">
     <p>OSNotepad uses the information stored on this computer to:</p>
     <ul>
@@ -155,6 +185,7 @@
         <strong>You</strong>
         — you can see and export your own notes, and view your account, your profile and your recent
         sign-ins with the system used for each one. A file you import becomes a note of your own.
+        Your drafts are shown only to you, not to your Admin.
       </li>
       <li>
         <strong>Other Users</strong>
@@ -187,7 +218,8 @@
     <p>
       Notes, accounts, profiles, photos, pictures and the activity log are kept in OSNotepad's
       database on this computer. Only OSNotepad itself and the computer's administrator can open the
-      database directly. The error log is stored with OSNotepad's data. OSNotepad also has a small
+      database directly. The error log is stored with OSNotepad's data. To show it, OSNotepad asks
+      the computer's administrator for the username and password of an Admin. OSNotepad also has a small
       folder in your user folder for your theme, your remembered username and temporary files.
     </p>
     <p>OSNotepad protects this information in the following ways:</p>
@@ -205,6 +237,10 @@
         a backup that an Admin saves can be protected with a password. Its contents are then
         encrypted, and it cannot be opened without that password;
       </li>
+      <li>
+        an update is installed only when its digital signature shows that it comes from OSWORKS, and
+        only with the permission of the computer's administrator;
+      </li>
       <li>each action is checked against your role before it is carried out.</li>
     </ul>
     <p>
@@ -220,6 +256,11 @@
         — kept until they are deleted. Deleting a note also deletes its versions and pictures, while
         the activity log keeps a copy of its last values. Duplicates made from the note are separate
         notes and remain until they are deleted.
+      </li>
+      <li>
+        <strong>Drafts</strong>
+        — deleted when the text is saved, when you delete the draft or leave the note without saving,
+        when a backup is restored, and in any case after 30 days. Drafts are not part of backups.
       </li>
       <li>
         <strong>Accounts and profiles</strong>
@@ -262,7 +303,8 @@
     <p>
       If an Admin registers OSNotepad, only the details listed under "Registration with OSWORKS" are
       sent to us. Confirmation codes, recovery keys and the thank-you email are delivered by an
-      email delivery service that acts on behalf of OSWORKS. We do not sell these details.
+      email delivery service that acts on behalf of OSWORKS. We do not sell these details. What GitHub
+      can see when someone looks for an update is described under "Updates from the internet".
     </p>
     <p>
       <strong>Exports and backups.</strong>

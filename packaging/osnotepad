@@ -2,6 +2,11 @@
 # OSNotepad from a terminal.
 #
 #   osnotepad             opens the app
+#   osnotepad logs        with sudo: shows the log of warnings and errors. It asks
+#                         for the username and password of an OSNotepad Admin
+#   osnotepad update      with sudo: installs the new version that "Check for
+#                         updates" downloaded, where no window can ask for the
+#                         computer's password
 #   osnotepad uninstall   macOS, with sudo: deletes the app and all of its data
 #                         (on Linux: apt remove osnotepad)
 #
@@ -11,18 +16,11 @@
 # Installed as /usr/bin/osnotepad by the Linux package, and as
 # /usr/local/bin/osnotepad by the macOS installer.
 
-if [ "$1" = "recover-admin" ]; then
-  shift
-
-  # Only someone with the computer's administrator rights may use it (CR-D1).
-  if [ "$(id -u)" != 0 ]; then
-    echo "Run it with administrator rights." >&2
-    exit 1
-  fi
-
+# Runs $eval_expr in the installed release, as the app itself runs: the files it
+# makes stay usable by the app, never root's alone.
+in_release() {
   # Who ran it, for the Activity log (CR-D3).
   who=${SUDO_USER:-root}
-  eval_expr='Notepad.Release.recover_admin(System.argv())'
   cd / || exit 1
 
   if [ "$(uname -s)" = Darwin ]; then
@@ -33,7 +31,7 @@ if [ "$1" = "recover-admin" ]; then
     # group, and this mask keeps them usable by the group, as the app does.
     umask 0007
     exec env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/var/root LANG=en_US.UTF-8 \
-      RELEASE_DISTRIBUTION=none RELEASE_TMP=/tmp SUDO_USER="$who" \
+      RELEASE_DISTRIBUTION=none RELEASE_TMP=/tmp SUDO_USER="$who" NOTEPAD_OS_USER="$who" \
       "$rel" eval "$eval_expr" "$@"
   fi
 
@@ -42,13 +40,82 @@ if [ "$1" = "recover-admin" ]; then
   getent group osnotepad >/dev/null || { echo "The osnotepad group is missing: reinstall OSNotepad." >&2; exit 1; }
 
   # Run as the person who used sudo, with the osnotepad group only, as
-  # the setgid helper runs the app: files it makes in /var/lib/osnotepad stay
-  # usable by the app, never root's alone.
+  # the setgid helper runs the app.
   umask 007
   exec setpriv --reuid="${SUDO_UID:-nobody}" --regid=osnotepad --clear-groups \
     env -i PATH=/usr/bin:/bin HOME=/usr/lib/osnotepad LANG=C.UTF-8 \
     RELEASE_DISTRIBUTION=none RELEASE_TMP=/tmp SUDO_USER="$who" \
     "$rel" eval "$eval_expr" "$@"
+}
+
+if [ "$1" = "recover-admin" ]; then
+  shift
+
+  # Only someone with the computer's administrator rights may use it (CR-D1).
+  if [ "$(id -u)" != 0 ]; then
+    echo "Run it with administrator rights." >&2
+    exit 1
+  fi
+
+  eval_expr='Notepad.Release.recover_admin(System.argv())'
+  in_release "$@"
+fi
+
+# The log is encrypted: only an OSNotepad Admin can read it.
+if [ "$1" = "logs" ]; then
+  shift
+
+  if [ "$(id -u)" != 0 ]; then
+    echo "Run it with administrator rights: sudo osnotepad logs" >&2
+    exit 1
+  fi
+  case "$*" in
+    "" | --all) ;;
+    *)
+      echo "Usage: sudo osnotepad logs [--all]" >&2
+      echo "Shows the last 200 entries of OSNotepad's log, or everything with --all." >&2
+      exit 2
+      ;;
+  esac
+
+  printf 'OSNotepad Admin username: ' >&2
+  IFS= read -r username || username=
+  printf 'Password: ' >&2
+  if [ -t 0 ]; then
+    terminal=$(stty -g)
+    trap 'stty "$terminal"; echo >&2; exit 1' HUP INT TERM
+    stty -echo
+  fi
+  IFS= read -r password || password=
+  if [ -t 0 ]; then
+    stty "$terminal"
+    trap - HUP INT TERM
+  fi
+  echo >&2
+
+  # Through a pipe, so that no list of running programs shows them.
+  b64() { printf '%s' "$1" | base64 | tr -d '\n'; }
+  eval_expr='Notepad.Release.logs(System.argv())'
+  printf 'osnotepad-login:%s:%s\n' "$(b64 "$username")" "$(b64 "$password")" | in_release "$@"
+  exit
+fi
+
+# The program that installs a new version checks the download's signature itself.
+if [ "$1" = "update" ]; then
+  if [ "$(id -u)" != 0 ]; then
+    echo "Run it with administrator rights: sudo osnotepad update" >&2
+    exit 1
+  fi
+  if [ "$(uname -s)" = Darwin ]; then
+    updater=/Applications/OSNotepad.app/Contents/Resources/osnotepad-updater
+    downloads="/Library/Application Support/OSNotepad/updates"
+  else
+    updater=/usr/lib/osnotepad/osnotepad-updater
+    downloads=/var/lib/osnotepad/updates
+  fi
+  [ -x "$updater" ] || { echo "OSNotepad is not installed: $updater is missing." >&2; exit 1; }
+  cd / || exit 1
+  exec "$updater" install --find "$downloads"
 fi
 
 # macOS has no uninstaller, and tells an app nothing when it is dragged to the

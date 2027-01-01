@@ -4,7 +4,12 @@
 # closes the folder with its notes, and an open app would still be writing there.
 set -e
 
-is_open() { pgrep -f "^/Applications/(OSNotepad|OSWORKS Notepad)\.app/" >/dev/null 2>&1; }
+# The program that installs an update (src-tauri/updater) is in that folder too. It
+# waited until OSNotepad was closed, and then started this package.
+is_open() {
+  pgrep -lf "^/Applications/(OSNotepad|OSWORKS Notepad)\.app/" 2>/dev/null |
+    grep -qv "/Contents/Resources/osnotepad-updater"
+}
 
 while is_open; do
   # Ask in a window, but not when the package is installed from a terminal.

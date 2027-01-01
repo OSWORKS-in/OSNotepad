@@ -28,8 +28,8 @@ import RichEditor from "./editor/hook"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
 const openEditor = () => {
-  const {key = "", noteId = ""} = document.querySelector("[data-rt-root]")?.dataset || {}
-  return {key, note: noteId}
+  const {key = "", noteId = "", draftKey = ""} = document.querySelector("[data-rt-root]")?.dataset || {}
+  return {key, note: noteId, draft: draftKey}
 }
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,

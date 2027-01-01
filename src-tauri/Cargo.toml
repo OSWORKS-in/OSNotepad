@@ -1,6 +1,6 @@
 [package]
 name = "osnotepad"
-version = "0.7.1"
+version = "0.8.0"
 description = "OSNotepad by osworks.in: desktop window for the Phoenix LiveView backend"
 authors = ["OSWORKS"]
 edition = "2021"
@@ -8,7 +8,7 @@ rust-version = "1.83"
 publish = false
 
 [workspace]
-members = ["helper", "pdf", "service"]
+members = ["helper", "pdf", "service", "updater"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -23,12 +23,18 @@ getrandom = "0.3"
 elixirkit = { path = "../deps/elixirkit/elixirkit_rs" }
 
 # Already in the tree through Tauri's webview (wry); named here only to set
-# WebKit's cache model on Linux. MIT.
+# WebKit's cache model on Linux and to hear when a page crashes. MIT.
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "3.1"
 
-# The window's side of the pipe to the Windows service.
+# To say goodbye to the watcher when the system ends OSNotepad (watch.rs).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# The window's side of the pipe to the Windows service, and the web view's message
+# that a page crashed. webview2-com is already in the tree through wry. MIT.
 [target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
 osnotepad-service = { path = "service" }
 
 [profile.release]

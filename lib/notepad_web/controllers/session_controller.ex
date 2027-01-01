@@ -9,7 +9,7 @@ defmodule NotepadWeb.SessionController do
   use NotepadWeb, :controller
   import Phoenix.Component, only: [to_form: 2]
 
-  alias Notepad.{Accounts, LocalTime}
+  alias Notepad.{Accounts, LocalTime, Updates}
   alias NotepadWeb.UserAuth
 
   @remember_cookie "np_remember"
@@ -24,7 +24,8 @@ defmodule NotepadWeb.SessionController do
       render(conn, :new,
         form: to_form(%{"username" => remembered || ""}, as: :session),
         remember: remembered != nil,
-        error: nil
+        error: nil,
+        update: Updates.notice()
       )
     end
   end
@@ -34,6 +35,8 @@ defmodule NotepadWeb.SessionController do
 
     case Accounts.authenticate(username, password) do
       {:ok, user} ->
+        Updates.seen()
+
         conn
         |> remember_username(remember, user.username)
         |> UserAuth.sign_in(user)
@@ -44,7 +47,8 @@ defmodule NotepadWeb.SessionController do
         |> render(:new,
           form: to_form(%{"username" => username}, as: :session),
           remember: remember,
-          error: message(reason)
+          error: message(reason),
+          update: nil
         )
     end
   end

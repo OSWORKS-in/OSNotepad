@@ -8,17 +8,20 @@ config :logger, level: :info
 
 # Runtime production configuration is in config/runtime.exs.
 
-# The installed app's registration address is fixed when it is built, from
-# NOTEPAD_REGISTRATION_URL in .env (or the build's environment), and must be HTTPS.
-case System.get_env("NOTEPAD_REGISTRATION_URL") do
-  "https://" <> _ ->
-    :ok
+# The installed app's two addresses are fixed when it is built, from .env (or the
+# build's environment), and must be HTTPS: the registration service, and the folder
+# with the updates.
+for name <- ["NOTEPAD_REGISTRATION_URL", "NOTEPAD_UPDATE_URL"] do
+  case System.get_env(name) do
+    "https://" <> _ ->
+      :ok
 
-  # GitHub passes a repository variable that is not set as an empty value.
-  missing when missing in [nil, ""] ->
-    raise "NOTEPAD_REGISTRATION_URL is missing. Set it in .env (see .env.example) before building, " <>
-            "or on GitHub as the repository variable of the same name."
+    # GitHub passes a repository variable that is not set as an empty value.
+    missing when missing in [nil, ""] ->
+      raise "#{name} is missing. Set it in .env (see .env.example) before building, " <>
+              "or on GitHub as docs/releasing.md says."
 
-  other ->
-    raise "NOTEPAD_REGISTRATION_URL must start with https:// for a build, got: #{other}"
+    other ->
+      raise "#{name} must start with https:// for a build, got: #{other}"
+  end
 end

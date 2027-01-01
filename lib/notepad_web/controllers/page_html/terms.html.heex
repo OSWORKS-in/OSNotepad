@@ -1,4 +1,5 @@
-<%!-- DRAFT (change request, phase 2): the registration parts wait on OSWORKS's legal review. --%>
+<%!-- DRAFT (change request, phase 2): the registration parts wait on OSWORKS's legal review.
+     DRAFT (0.8.0): the parts about updates and drafts wait on the same review. --%>
 <Layouts.doc
   flash={@flash}
   title={@title}
@@ -50,9 +51,9 @@
     </p>
     <p>
       OSNotepad works without an internet connection. If an Admin chooses to register it with
-      OSWORKS, our registration service sends confirmation codes and recovery keys by email. The
-      <.link href={~p"/privacy"}>Privacy Policy</.link>
-      lists the details that are sent to us for this purpose.
+      OSWORKS, our registration service sends confirmation codes and recovery keys by email. If
+      someone chooses to check for updates, OSNotepad looks for a new version on GitHub. The
+      <.link href={~p"/privacy"}>Privacy Policy</.link> explains what is sent in each case.
     </p>
   </:section>
 
@@ -177,6 +178,12 @@
         as it can. Please keep the note open until the status shows <strong>Saved</strong>.
       </li>
       <li>
+        <strong>Drafts</strong>
+        — while you type, OSNotepad also keeps a copy of text that is not saved yet. If OSNotepad or
+        the computer stops, it offers you this draft after you next sign in. The last few seconds of
+        typing may still be lost. Drafts are deleted after 30 days.
+      </li>
+      <li>
         <strong>Activity log</strong>
         — to give your organisation a complete record, OSNotepad logs sign-ins, failed sign-ins and
         sign-outs; account and profile changes; backups, restores, exports and imports; duplicated
@@ -247,7 +254,9 @@
         safe place: <strong>without it, the backup cannot be opened, not even by OSWORKS</strong>.
       </li>
       <li>
-        <strong>Updating</strong> — installing a newer version of OSNotepad keeps your data.
+        <strong>Updating</strong>
+        — installing a newer version of OSNotepad keeps your data. When you update from within
+        OSNotepad, it first makes a backup on this computer if there is none from that day.
       </li>
       <li>
         <strong>Uninstalling</strong>
@@ -262,8 +271,10 @@
   <:section id="terms-availability" title="Availability and changes to OSNotepad">
     <p>
       OSNotepad runs on this computer and does not depend on an internet connection. We may release
-      updates from time to time, and an update may add, change or remove features. We recommend
-      keeping a separate copy of any information that is important to you.
+      updates from time to time, and an update may add, change or remove features. OSNotepad does not
+      install updates by itself: a person who is signed in chooses to update, and the computer's
+      administrator allows it. We recommend keeping a separate copy of any information that is
+      important to you.
     </p>
     <p>
       These terms also apply to our registration service. If the service cannot be reached,

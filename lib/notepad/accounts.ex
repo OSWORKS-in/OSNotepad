@@ -75,10 +75,7 @@ defmodule Notepad.Accounts do
           {:ok, User.t()}
           | {:error, :invalid | :inactive | :temporary_expired | {:locked, DateTime.t()}}
   def authenticate(username, password) do
-    # No username starts with "#": the other lockout counters do.
-    username =
-      username |> User.normalize_username() |> String.trim_leading("#") |> String.slice(0, 64)
-
+    username = typed_username(username)
     password = if is_binary(password), do: password, else: ""
     now = DateTime.utc_now()
 
@@ -91,6 +88,68 @@ defmodule Notepad.Accounts do
         user = Repo.get_by(User, username: username)
         check_password(user, username, password, now)
     end
+  end
+
+  @doc """
+  Checks the username and password of an active Admin who wants to read the log
+  (`Notepad.LogFile`), outside the app. `details` go into the activity log.
+
+  Anyone else gets the same `{:error, :refused}`, with a wrong password or
+  without being an Admin. It counts as a wrong password, in the same counter as
+  signing in. A temporary password is refused too, and not used up.
+  """
+  @spec check_log_reader(term(), term(), map()) ::
+          {:ok, User.t()} | {:error, :refused | {:locked, DateTime.t()}}
+  def check_log_reader(username, password, details \\ %{}) do
+    username = typed_username(username)
+    password = if is_binary(password), do: password, else: ""
+    now = DateTime.utc_now()
+
+    with :ok <- lock_status(username, now),
+         user = Repo.get_by(User, username: username),
+         :ok <- log_reader(user, password) do
+      clear_failures(username)
+      Audit.log(user, "logs_opened", details: details)
+      {:ok, user}
+    else
+      {:locked, until} ->
+        log_reader_refused(username, "locked", details)
+        {:error, {:locked, until}}
+
+      {:refused, reason} ->
+        result = record_failure(username, now)
+        log_reader_refused(username, reason, details)
+        with {:error, :invalid} <- result, do: {:error, :refused}
+    end
+  end
+
+  # The password first, and always, so the time it takes reveals nothing.
+  defp log_reader(nil, _password) do
+    Bcrypt.no_user_verify()
+    {:refused, "wrong password"}
+  end
+
+  defp log_reader(user, password) do
+    cond do
+      not Bcrypt.verify_pass(password, user.hashed_password) -> {:refused, "wrong password"}
+      user.must_change_password -> {:refused, "temporary password"}
+      not user.active -> {:refused, "deactivated"}
+      user.role != :admin -> {:refused, "not an Admin"}
+      true -> :ok
+    end
+  end
+
+  defp log_reader_refused(username, reason, details) do
+    user = Repo.get_by(User, username: username)
+
+    Audit.log(%{id: user && user.id, username: username}, "logs_refused",
+      details: Map.put(details, "reason", reason)
+    )
+  end
+
+  # No username starts with "#": the other lockout counters do.
+  defp typed_username(username) do
+    username |> User.normalize_username() |> String.trim_leading("#") |> String.slice(0, 64)
   end
 
   defp check_password(%User{} = user, username, password, now) do

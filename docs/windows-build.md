@@ -19,7 +19,8 @@ There are two ways to build it. Both give the same file.
 The workflow (`.github/workflows/windows.yml`) only runs when started this way. It runs the same script as below on a
 GitHub-hosted Windows Server 2022 machine. It then runs the tests of the background service (section 4) and tests the
 installer (`scripts/test-windows-install.ps1`): it installs, updates and uninstalls OSNotepad while it is open. It ends the
-backend by force, and the same window must get a new one. It also adds a second Windows user, who must not be able to open
+backend by force, and the same window must get a new one. It ends the window by force, and OSNotepad must open again. It
+installs an update with the program behind **Update now**, signed with a key that the test makes and throws away. It also adds a second Windows user, who must not be able to open
 the data folder, but must be able to use the app, save a backup and restore it. If a check fails, the run fails and gives no
 setup file. The test deletes OSNotepad's data, so it refuses to run on any other PC.
 
@@ -71,7 +72,15 @@ runtime, and the installer changes nothing else on the PC. If the files are not 
 Windows SmartScreen may warn that the installer is from an unknown publisher, because the installer is not yet
 code-signed. Choose **More info → Run anyway**.
 
-**Updating.** Run the newer installer. If OSNotepad is open, the installer asks once, then saves and closes it. The notes,
+**Updating from inside (0.8.0 and later).** In the menu under your name, choose **Check for updates**, then **Update now**.
+Windows asks whether OSNotepad may make changes; until the installer is code-signed, it shows "Unknown publisher" there.
+OSNotepad then saves the open note, closes, installs the new version and opens it. If someone else has OSNotepad open on the
+PC, it says so and changes nothing.
+
+**After a crash** OSNotepad opens again by itself, at most 3 times in 5 minutes. Sign in, and it offers the text that was not
+saved.
+
+**Updating with the installer.** Run the newer installer. If OSNotepad is open, the installer asks once, then saves and closes it. The notes,
 users and backups are kept, whichever choice the installer offers about the version already there. If someone else is
 signed in to Windows on the same PC with OSNotepad open, ask them to close it first: the installer can only end their
 window, and what they typed last may be lost.
@@ -97,7 +106,7 @@ cannot tell it apart from an update.)
 |---|---|
 | Notes database, images, daily backups | `C:\ProgramData\OSNotepad` (one for the PC; only OSNotepad's service, Windows itself and administrators can open it) |
 | The app's secret (`secret_key_base`) | `C:\ProgramData\OSNotepad\secret_key_base`, made by the installer |
-| Error logs (one for the PC) | `C:\ProgramData\OSNotepad\logs`: `notepad.log` for the app, `service.log` for the background service. An administrator can open them |
+| Error logs (one for the PC) | `C:\ProgramData\OSNotepad\logs`: `notepad.elog` for the app, encrypted; `stops.log`, only when and how the backend stopped; `service.log` for the background service. To read the encrypted one, open **OSNotepad Logs** in the Start menu. It asks for administrator rights, then for the username and password of an OSNotepad Admin |
 | The window's own data: theme, remembered sign-in name, cache (one per Windows user) | `%LOCALAPPDATA%\OSNotepad` (`in.osworks.notepad` in earlier versions; the first start moves it) |
 | Working files | `temp` and `handover` in `C:\ProgramData\OSNotepad`, one private folder for each open window, deleted when it closes |
 | The program | `C:\Program Files\OSNotepad` |

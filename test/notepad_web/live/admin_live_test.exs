@@ -217,6 +217,18 @@ defmodule NotepadWeb.AdminLiveTest do
       end
     end
 
+    test "an update says from which version to which", %{conn: conn, admin: admin} do
+      {:ok, done} =
+        Notepad.Audit.log(admin, "app_updated", details: %{"from" => "0.8.0", "to" => "0.8.1"})
+
+      {:ok, unknown} =
+        Notepad.Audit.log(admin, "app_updated", details: %{"from" => nil, "to" => "0.8.1"})
+
+      {:ok, view, _html} = live(conn, ~p"/admin/activity?action=app_updated")
+      assert has_element?(view, "#versions-#{done.id}", "0.8.0 → 0.8.1")
+      refute has_element?(view, "#versions-#{unknown.id}")
+    end
+
     test "shows the activity alone, not what changed", %{conn: conn} do
       user = user_fixture()
       note = note_fixture(user, title: "Rent", amount: "100", body: "old words")

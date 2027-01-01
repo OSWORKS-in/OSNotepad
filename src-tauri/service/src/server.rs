@@ -173,14 +173,14 @@ impl Server {
             }
         };
         let Some(_place) = Place::take(&self.windows, &user.sid) else {
-            self.log(&format!("{}: too many windows", user.name));
+            self.log("one person has too many windows open");
             self.refuse(pipe, "too many OSNotepad windows are open");
             return;
         };
         let backend = match Backend::start(&self.release, &self.data, &user, &request) {
             Ok(backend) => backend,
             Err(e) => {
-                self.log(&format!("{}: {e}", user.name));
+                self.log(&format!("cannot start a backend: {e}"));
                 self.refuse(pipe, "the backend could not be started");
                 return;
             }
@@ -189,10 +189,7 @@ impl Server {
             self.watch(pipe, &backend);
             // Told to stop, it ends with 0. Anything else is a problem.
             if let Some(code) = backend.exit_code().filter(|&code| code != 0) {
-                self.log(&format!(
-                    "{}: the backend ended with exit code {code:#x}",
-                    user.name
-                ));
+                self.log(&format!("a backend ended with exit code {code:#x}"));
             }
         }
         // Here the backend is ended, if it still runs, and then the pipe is closed.
@@ -268,7 +265,7 @@ impl Server {
         matches!(written, Ok(Done::Bytes(n)) if n as usize == text.len())
     }
 
-    /// Problems only: who starts OSNotepad when is not written down here.
+    /// Problems only, and never a person's name: this file is not encrypted.
     pub fn log(&self, text: &str) {
         log(&self.data, text);
     }

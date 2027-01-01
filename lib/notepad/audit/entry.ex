@@ -10,7 +10,8 @@ defmodule Notepad.Audit.Entry do
               password_set password_change profile_update photo_change backup restore
               export setup admin_recovery registration_completed
               registration_email_changed registration_removed recovery_key_used
-              recovery_key_failed recovery_key_sent)
+              recovery_key_failed recovery_key_sent logs_opened logs_refused
+              app_updated app_update_failed)
 
   schema "activity_log" do
     field :user_id, :integer

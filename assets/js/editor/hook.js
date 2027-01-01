@@ -12,6 +12,10 @@
 // one is then called "Untitled note", and an older one keeps its last title.
 // Only an empty new note is not saved.
 //
+// Until a save is done, what was typed is also sent as a draft, at most every
+// 2 s and without waiting for a pause, so a crash loses no more than that. The
+// server deletes the draft when it saves the text (Notepad.Notes.Drafts).
+//
 // The server owns the note's lock version, so this code never sends one.
 
 import {serialize} from "./serialize"
@@ -20,6 +24,9 @@ import {FONTS, FONT_LABELS, escapeHTML, fontChoice} from "./schema"
 import {forgetClose, watchClose} from "./close"
 
 const SAVE_DELAY = 1200
+const DRAFT_DELAY = 2000
+// Leaving without saving waits at most this long for the draft to be deleted.
+const DISCARD_TIMEOUT = 1000
 const REPLY_TIMEOUT = 10000
 const RETRY_DELAY = 4000
 // When the app answers "try again" (database busy, history not written) or
@@ -76,6 +83,9 @@ export default {
     this.burst = null
     this.lastRange = null
     this.saveTimer = null
+    this.draftTimer = null
+    // The text the server has as this editor's draft, or null.
+    this.draftJSON = null
     this.inFlight = null
     this.conflict = false
     this.offline = false
@@ -103,6 +113,13 @@ export default {
     this.bindWindow()
     watchClose(this)
 
+    // A restored draft that no note could take yet: it is not saved.
+    if (this.el.dataset.unsaved) {
+      this.draftJSON = this.savedJSON
+      this.savedJSON = null
+      this.save()
+    }
+
     if (this.el.dataset.focus === "title") {
       requestAnimationFrame(() => this.title && this.title.focus())
     }
@@ -123,13 +140,16 @@ export default {
 
   reconnected() {
     this.offline = false
-    if (this.isDirty()) this.save()
-    else if (!this.inFlight) this.showIdle()
+    if (this.isDirty()) {
+      this.keepDraft()
+      this.save()
+    } else if (!this.inFlight) this.showIdle()
   },
 
   destroyed() {
     forgetClose(this)
     clearTimeout(this.saveTimer)
+    clearTimeout(this.draftTimer)
     clearTimeout(this.retryTimer)
     for (const [target, type, fn, opts] of this.listeners || []) {
       target.removeEventListener(type, fn, opts)
@@ -299,6 +319,7 @@ export default {
       // The same note with another list order or page: nothing to wait for.
       // But a new note is given its own address by its first save, so that
       // save has to finish first.
+      if (!this.isDirty()) this.dropDraft()
       if (here && (this.noteId || this.isBlank())) return
       if (!this.isDirty() && !this.inFlight) return
       e.preventDefault()
@@ -365,10 +386,51 @@ export default {
   changed() {
     this.markEmpty()
     clearTimeout(this.saveTimer)
+    this.keepDraft()
     if (this.conflict) return
     if (this.isBlank()) return this.showIdle()
     this.setStatus("pending", "Saving…")
     this.saveTimer = setTimeout(() => this.save(), SAVE_DELAY)
+  },
+
+  // Sends the draft in a moment, unless that is already planned: typing on
+  // does not put it off.
+  keepDraft() {
+    if (this.draftTimer) return
+    this.draftTimer = setTimeout(() => {
+      this.draftTimer = null
+      this.sendDraft()
+    }, DRAFT_DELAY)
+  },
+
+  sendDraft() {
+    const payload = this.payload()
+    const json = JSON.stringify([payload.title, payload.content])
+    if (json === this.savedJSON || this.isBlank()) return this.dropDraft()
+    if (json === this.draftJSON) return
+    const before = this.draftJSON
+    this.draftJSON = json
+    this.tell("draft", payload).then(({status}) => {
+      if (status === "kept") return
+      if (this.draftJSON === json) this.draftJSON = before
+      if (status === "retry") this.keepDraft()
+    })
+  },
+
+  // The text is saved or taken back: no draft of it may be left.
+  dropDraft() {
+    if (!this.draftJSON) return Promise.resolve()
+    this.draftJSON = null
+    return this.tell("discard_draft", {key: this.key})
+  },
+
+  // Sends an event; no answer (the app is away) is an empty one.
+  tell(event, payload) {
+    try {
+      return this.pushEvent(event, payload).then(reply => reply || {}, () => ({}))
+    } catch (_) {
+      return Promise.resolve({})
+    }
   },
 
   // Sends the note now. Resolves true once what was typed is saved.
@@ -378,10 +440,14 @@ export default {
 
     if (this.conflict) return Promise.resolve(false)
     if (!this.isDirty()) {
-      if (!this.inFlight) this.showIdle()
+      if (!this.inFlight) {
+        this.dropDraft()
+        this.showIdle()
+      }
       return this.inFlight || Promise.resolve(true)
     }
     if (this.isBlank()) {
+      this.dropDraft()
       this.showIdle()
       return Promise.resolve(true)
     }
@@ -393,6 +459,7 @@ export default {
 
     const payload = this.payload()
     const sent = JSON.stringify([payload.title, payload.content])
+    const draft = this.draftJSON
     this.setStatus("saving", "Saving…")
 
     this.inFlight = new Promise(resolve => {
@@ -401,6 +468,10 @@ export default {
         if (done) return
         done = true
         clearTimeout(timer)
+        const status = reply && reply.status
+        // The server deleted the draft with the save, or kept what it refused.
+        if (status === "saved" && this.draftJSON === draft) this.draftJSON = null
+        if (status === "invalid" || status === "conflict") this.draftJSON = sent
         resolve(this.onReply(reply, sent))
       }
       const timer = setTimeout(() => finish({status: "timeout"}), REPLY_TIMEOUT)
@@ -440,6 +511,7 @@ export default {
           this.setStatus("pending", "Saving…")
           this.saveTimer = setTimeout(() => this.save(), SAVE_DELAY)
         } else {
+          this.dropDraft()
           this.setStatus("saved", this.savedText)
         }
         return true
@@ -592,7 +664,9 @@ export default {
     discard.onclick = () => {
       this.closeLeaveDialog()
       this.savedJSON = this.payloadJSON()
-      go()
+      clearTimeout(this.draftTimer)
+      const late = new Promise(resolve => setTimeout(resolve, DISCARD_TIMEOUT))
+      Promise.race([this.dropDraft(), late]).then(go)
     }
   },
 
