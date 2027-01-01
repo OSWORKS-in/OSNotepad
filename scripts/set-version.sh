@@ -4,8 +4,9 @@
 #   scripts/set-version.sh 0.2.1
 #
 # Changes mix.exs, src-tauri/tauri.conf.json, src-tauri/Cargo.toml,
-# src-tauri/Cargo.lock and the version badge in README.md. The release workflow
-# refuses a tag whose version differs from these files. See docs/releasing.md.
+# src-tauri/Cargo.lock and the version badge in README.md, and empties
+# packaging/whats-new.txt for the new version. The release workflow refuses a tag
+# whose version differs from these files. See docs/releasing.md.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,7 +28,14 @@ perl -0pi -e 's/^version = "[^"]*"/version = "$ENV{V}"/m' src-tauri/Cargo.toml
 perl -0pi -e 's/(name = "osnotepad"\nversion = )"[^"]*"/$1"$ENV{V}"/' src-tauri/Cargo.lock
 perl -0pi -e 's{badge/version-[0-9.]+-}{badge/version-$ENV{V}-}' README.md
 
-for f in mix.exs src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock README.md; do
+# A version that has its text already keeps it.
+if [ "$(grep -v '^#' packaging/whats-new.txt | head -n1)" != "$new" ]; then
+  comments="$(grep '^#' packaging/whats-new.txt)"
+  printf '%s\n%s\n' "$comments" "$new" > packaging/whats-new.txt
+  echo "Now write what is new in packaging/whats-new.txt: OSNotepad shows it before it updates."
+fi
+
+for f in mix.exs src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock README.md packaging/whats-new.txt; do
   if ! grep -q "$new" "$f"; then
     echo "Could not set the version in $f" >&2
     exit 1
@@ -35,4 +43,4 @@ for f in mix.exs src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.
 done
 
 echo "Version $old → $new in:"
-git diff --stat -- mix.exs src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock README.md
+git diff --stat -- packaging/whats-new.txt mix.exs src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock README.md

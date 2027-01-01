@@ -12,18 +12,22 @@
        force: the same window gets a new one on the same port;
     2. install again over the open app: it is closed, and the notes database and
        the app's secret are still the same ones;
-    3. as a second Windows user, without administrator rights: the data folder
+    3. end the window by force: OSNotepad opens again, and stays closed when it is
+       closed in the normal way. Then install an update with the program behind the
+       Update button (scripts\make-test-update.mjs). A changed installer is refused;
+    4. as a second Windows user, without administrator rights: the data folder
        cannot be opened, but OSNotepad works. scripts\test-window.mjs writes a
        note, saves a backup in that user's own folder and restores it;
-    4. open the data folder for everybody, as versions before the background
+    5. open the data folder for everybody, as versions before the background
        service had it, and install again: it is closed, with a new secret and the
        same database;
-    5. start it for both users, leave a backend without a window, and uninstall:
+    6. start it for both users, leave a backend without a window, and uninstall:
        everything of OSNotepad is closed and deleted, and an Erlang program of
        another app keeps running.
 
   It stops at the first check that fails, and the job fails with it. Needs Node 22
-  or later for step 3.
+  or later for steps 3 and 4. Here the test has administrator rights already, so
+  Windows does not ask for them as it asks a person.
 
   Only for GitHub's own PCs, which are deleted after the job: it makes a Windows
   user and DELETES OSNotepad's data. It refuses to run anywhere else.
@@ -68,7 +72,10 @@ function Get-Running {
 # The same without the background service, which always runs.
 function Get-Open { @(Get-Running | Where-Object { $_.Name -ne 'osnotepad-service.exe' }) }
 
-function Get-Windows { @(Get-Running | Where-Object { $_.Name -eq 'osnotepad.exe' }) }
+# The programs of the windows, and not the copies of them that wait for a crash.
+function Get-Windows {
+  @(Get-Running | Where-Object { $_.Name -eq 'osnotepad.exe' -and $_.CommandLine -notlike '*--watch=*' })
+}
 
 function Get-Backends { @(Get-Running | Where-Object { $_.Name -eq 'erl.exe' }) }
 
@@ -115,7 +122,7 @@ function Fail([string]$Text) {
   Get-OSNotepadService | ForEach-Object {
     Write-Host "    $($_.State), $($_.StartName), exit codes $($_.ExitCode) $($_.ServiceSpecificExitCode)"
   }
-  foreach ($name in 'service.log', 'notepad.log') {
+  foreach ($name in 'service.log', 'stops.log') {
     $log = Join-Path $Data "logs\$name"
     if (Test-Path -LiteralPath $log) {
       Write-Host "End of ${log}:"
@@ -205,7 +212,9 @@ $AsSecondUser = { Start-AsSecondUser 'window.cmd' }
 
 # Closes every window like its X button.
 function Close-OSNotepad {
-  & taskkill.exe /IM osnotepad.exe | ForEach-Object { Write-Host "    $_" }
+  foreach ($open in Get-Windows) {
+    & taskkill.exe /PID $open.ProcessId | ForEach-Object { Write-Host "    $_" }
+  }
   Check (Wait-Until 30 { @(Get-Open).Count -eq 0 }) 'OSNotepad closes, with its backend'
   $leftovers = {
     @(Get-ChildItem -LiteralPath (Join-Path $Data 'temp'), (Join-Path $Data 'handover') -Force -ErrorAction SilentlyContinue)
@@ -265,9 +274,18 @@ $again = Wait-Until 60 {
 Check $again 'a new backend answers on the same port'
 Check (@(Get-Windows).Count -eq 1 -and @(Get-Windows)[0].ProcessId -eq $window) 'the window is still the same one'
 $logged = Wait-Until 10 {
-  [bool](Select-String -LiteralPath (Join-Path $Data 'logs\notepad.log') -SimpleMatch 'the backend before this one stopped' -Quiet)
+  [bool](Select-String -LiteralPath (Join-Path $Data 'logs\stops.log') -SimpleMatch 'the backend before this one stopped' -Quiet)
 }
 Check $logged 'the log says that the backend was started again'
+
+$encrypted = Join-Path $Data 'logs\notepad.elog'
+Check ((Test-Path -LiteralPath $encrypted) -and (Get-Item -LiteralPath $encrypted).Length -gt 0) 'the full log is there'
+Check (-not (Select-String -LiteralPath $encrypted -SimpleMatch 'backend', 'warning' -Quiet)) 'it cannot be read'
+$env:RELEASE_DISTRIBUTION = 'none'
+$env:RELEASE_TMP = $env:TEMP
+$answer = ('osnotepad-login:bm9ib2R5:d3Jvbmc=' |
+  & (Join-Path $Program 'rel\bin\notepad.bat') eval '"Notepad.Release.logs(System.argv())"' 2>&1 | Out-String)
+Check ($LASTEXITCODE -eq 1 -and $answer -match 'has not been set up yet') "nobody can open it before there is an Admin"
 
 # --- 2. An update while it is open --------------------------------------------
 Step "Installing again while it is open"
@@ -285,7 +303,71 @@ if (Test-Path -LiteralPath "$Database-wal") {
   Write-Host "::warning::OSNotepad was ended by force: it had not closed its database."
 }
 
-# --- 3. A second Windows user -------------------------------------------------
+# --- 3. A crash, and the Update button ----------------------------------------
+# A window that is not $Earlier, with one backend that answers.
+function Wait-NewWindow([uint32]$Earlier, [int]$Seconds) {
+  Wait-Until $Seconds {
+    $windows = @(Get-Windows)
+    $backends = @(Get-Backends)
+    $windows.Count -eq 1 -and $windows[0].ProcessId -ne $Earlier -and
+      $backends.Count -eq 1 -and @(Get-ListeningPorts $backends[0].ProcessId).Count -gt 0
+  }
+}
+
+Step "Ending the window by force"
+Start-OSNotepad $AsThisUser
+$window = @(Get-Windows)[0].ProcessId
+& taskkill.exe /F /PID $window | ForEach-Object { Write-Host "    $_" }
+Check (Wait-NewWindow $window 60) 'OSNotepad opened again, with a new backend'
+Close-OSNotepad
+Start-Sleep -Seconds 8 # longer than it takes to open again
+Check (@(Get-Open).Count -eq 0) 'it stays closed after it was closed in the normal way'
+
+Step "Making an update for this test"
+$Update = Join-Path $env:RUNNER_TEMP 'osnotepad-update'
+& node (Join-Path $Root 'scripts\make-test-update.mjs') $Update
+if ($LASTEXITCODE -ne 0) { Fail 'The test update could not be made.' }
+
+# The updater in the install folder gets the administrator rights. This one knows the
+# test's key; the update puts the real one back.
+$Updater = Join-Path $Program 'osnotepad-updater.exe'
+$updaterHash = (Get-FileHash -LiteralPath $Updater).Hash
+Copy-Item -LiteralPath (Join-Path $Update 'osnotepad-updater.exe') -Destination $Updater -Force
+
+# Starts the updater like the window does, and returns it with its first word.
+function Start-Update([string]$Folder) {
+  $info = [Diagnostics.ProcessStartInfo]::new((Join-Path $Update 'osnotepad-updater.exe'))
+  $info.Arguments = 'run --app "{0}" --dir "{1}"' -f (Join-Path $Program 'osnotepad.exe'), (Join-Path $Update $Folder)
+  $info.UseShellExecute = $false
+  $info.RedirectStandardInput = $true
+  $info.RedirectStandardOutput = $true
+  $process = [Diagnostics.Process]::Start($info)
+  $word = $process.StandardOutput.ReadLineAsync()
+  if (-not $word.Wait(120000)) { Fail 'The updater said nothing within 2 minutes.' }
+  @{ Process = $process; Word = $word.Result }
+}
+
+Step "Updating it like the Update button"
+Start-OSNotepad $AsThisUser
+$window = @(Get-Windows)[0].ProcessId
+$refused = Start-Update 'updates-bad\bad'
+Check ($refused.Word -eq 'invalid') "a changed installer is refused (answer '$($refused.Word)')"
+Check (@(Get-Windows).Count -eq 1 -and @(Get-Windows)[0].ProcessId -eq $window) 'OSNotepad stays open'
+$databaseId = Get-FileId $Database
+$accepted = Start-Update 'updates\good'
+Check ($accepted.Word -eq 'close') "the update is checked, and the window may close (answer '$($accepted.Word)')"
+& taskkill.exe /PID $window | ForEach-Object { Write-Host "    $_" }
+Check (Wait-Until 30 { $window -notin @(Get-Windows | ForEach-Object { $_.ProcessId }) }) 'the window closes'
+$accepted.Process.StandardInput.Close()
+Check ($accepted.Process.WaitForExit(300000) -and $accepted.Process.ExitCode -eq 0) 'the updater is done'
+Check (Wait-NewWindow $window 120) 'OSNotepad opened again, and its backend answers'
+Check ((Get-FileHash -LiteralPath $Updater).Hash -eq $updaterHash) 'the files are those of the update'
+Check ((Get-FileId $Database) -eq $databaseId) 'the notes database was kept'
+Assert-Service
+Close-OSNotepad
+Assert-Closed
+
+# --- 4. A second Windows user -------------------------------------------------
 Step "A second Windows user without administrator rights"
 Set-Service -Name seclogon -StartupType Manual # it starts programs as another user
 & net.exe user $SecondUser $SecondPassword /add /y | Out-Null
@@ -330,7 +412,7 @@ Check ($backups.Count -eq 1) "there is one backup in this user's own folder"
 Close-OSNotepad
 Assert-Closed
 
-# --- 4. A data folder that everybody could open -------------------------------
+# --- 5. A data folder that everybody could open -------------------------------
 Step "Installing over a data folder that every Windows user can open"
 & $ServiceProgram stop
 if ($LASTEXITCODE -ne 0) { Fail 'The service could not be stopped.' }
@@ -347,7 +429,7 @@ Assert-Closed
 $access = Get-SecondUsersAccess
 Check ($access -eq 0) "the second user cannot open it any more (answer $access)"
 
-# --- 5. Uninstalling while it is open -----------------------------------------
+# --- 6. Uninstalling while it is open -----------------------------------------
 Step "Starting it for both users, with one more backend that has no window"
 Start-OSNotepad $AsSecondUser
 Start-OSNotepad $AsThisUser

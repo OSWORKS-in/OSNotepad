@@ -15,13 +15,15 @@ defmodule Notepad.Desktop do
   It also watches the link: when it closes, nobody is left to use the backend,
   so it stops. Why the backend stops is always written to the log, unless the
   person just closed the window. A new backend that takes the place of one that
-  stopped is told by the shell how the old one ended, and logs that too.
+  stopped is told by the shell how the old one ended, and logs that too. So does the
+  backend of a window that was opened again after the one before it crashed.
 
   When the backend runs on its own (tests, `mix phx.server`), it does nothing.
   """
 
   use GenServer
   require Logger
+  alias Notepad.LogFile
 
   @doc false
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -34,7 +36,7 @@ defmodule Notepad.Desktop do
       Process.flag(:trap_exit, true)
       # Also says so when the link is already gone.
       link = Process.monitor(ElixirKit.PubSub)
-      subscribe(["shutdown", "restarted"])
+      subscribe(["shutdown", "restarted", "reopened"])
       {:ok, port} = Keyword.get_lazy(opts, :port, &port/0)
       token = Application.get_env(:notepad, :launch_token)
       ElixirKit.PubSub.broadcast("ready", Jason.encode!(%{port: port, token: token}))
@@ -59,15 +61,21 @@ defmodule Notepad.Desktop do
   end
 
   def handle_info("restarted " <> how, state) do
-    Logger.warning("started again, because the backend before this one stopped (#{short(how)})")
+    sentence = "started again, because the backend before this one stopped"
+    LogFile.stop(:warning, "#{sentence} (#{short(how)})", sentence <> exit_status(how))
+    {:noreply, state}
+  end
+
+  def handle_info("reopened", state) do
+    sentence = "opened again, because the window before this one crashed"
+    LogFile.stop(:warning, sentence, sentence)
     {:noreply, state}
   end
 
   def handle_info({:DOWN, link, :process, _pid, reason}, %{link: link} = state) do
     if not stopping?() do
-      Logger.warning(
-        "the backend stops: the connection to the window closed (#{short(inspect(reason))})"
-      )
+      sentence = "the backend stops: the connection to the window closed"
+      LogFile.stop(:warning, "#{sentence} (#{short(inspect(reason))})", sentence)
     end
 
     stop(state)
@@ -84,6 +92,11 @@ defmodule Notepad.Desktop do
   @doc "True once this process has asked the backend to stop, and why is known."
   @spec stopping?() :: boolean()
   def stopping?, do: Application.get_env(:notepad, :stopping, false)
+
+  # For the log that anyone with administrator rights can read: a number, or nothing.
+  defp exit_status(how) do
+    if how =~ ~r/\A(exit status|exit code|signal): [\w ():,-]{1,60}\z/, do: " (#{how})", else: ""
+  end
 
   # One short line for the log.
   defp short(text), do: text |> String.replace(~r/[^\x20-\x7e]+/, " ") |> String.slice(0, 100)

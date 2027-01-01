@@ -19,7 +19,9 @@
 ;      folder from before the service is closed too, and gets a new secret;
 ;   2. add the Start-menu shortcut "OSNotepad Recovery", the support
 ;      recovery tool (recover-admin.cmd, for OSWORKS support). It asks
-;      for administrator rights itself. Uninstalling removes the shortcut.
+;      for administrator rights itself. Uninstalling removes the shortcut;
+;   3. add "OSNotepad Logs" in the same way (logs.cmd). It shows the encrypted log
+;      to an OSNotepad Admin, who types their username and password.
 ;
 ; Uninstalling removes the service and deletes the data folder with every note,
 ; user and automatic backup in it, and OSNotepad's own folder in the local app data
@@ -216,6 +218,7 @@ Var OsnForGood
 
   SetShellVarContext all
   CreateShortCut "$SMPROGRAMS\OSNotepad Recovery.lnk" "$INSTDIR\recover-admin.cmd" "" "$INSTDIR\osnotepad.exe" 0
+  CreateShortCut "$SMPROGRAMS\OSNotepad Logs.lnk" "$INSTDIR\logs.cmd" "" "$INSTDIR\osnotepad.exe" 0
 
   Pop $R8
   Pop $R9
@@ -247,6 +250,7 @@ Var OsnForGood
 
   SetShellVarContext all
   Delete "$SMPROGRAMS\OSNotepad Recovery.lnk"
+  Delete "$SMPROGRAMS\OSNotepad Logs.lnk"
 !macroend
 
 ; Deletes a folder. "rd" removes a link inside it, never what the link points to.

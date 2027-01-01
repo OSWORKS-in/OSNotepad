@@ -14,8 +14,9 @@
 # with `docker volume rm` for a fully fresh build. The build afterwards checks
 # that no bundled binary needs a newer glibc than Debian 12's.
 #
-# The registration service's address comes from NOTEPAD_REGISTRATION_URL in .env
-# (see .env.example), or from the environment, which wins.
+# The addresses of the registration service and of the updates come from
+# NOTEPAD_REGISTRATION_URL and NOTEPAD_UPDATE_URL in .env (see .env.example), or
+# from the environment, which wins.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -34,6 +35,7 @@ docker run --rm \
   -v "osnotepad-$base-mix":/root/.cache \
   -e GLIBC_MAX="$glibc_max" \
   -e NOTEPAD_REGISTRATION_URL \
+  -e NOTEPAD_UPDATE_URL \
   "$image" /src/packaging/build-in-container.sh
 
 # Files made in the container belong to root; hand them to the caller.

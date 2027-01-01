@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use tauri::WebviewWindow;
 
-use crate::Shell;
+use crate::{update, Shell};
 
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
 /// The page itself stops waiting for a save after 8 seconds and asks the user.
@@ -70,6 +70,7 @@ fn wait_for_page(window: &WebviewWindow, shell: &Shell) {
             }
             Page::Stays => {
                 shell.closing.store(false, Ordering::SeqCst);
+                update::cancel(shell);
                 return;
             }
             Page::Done => break,

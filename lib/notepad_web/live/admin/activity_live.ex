@@ -87,6 +87,13 @@ defmodule NotepadWeb.Admin.ActivityLive do
           </:col>
           <:col :let={{_id, entry}} label="What" class="w-[150px] whitespace-nowrap">
             <.tag color={action_color(entry.action)} dot>{action_label(entry.action)}</.tag>
+            <span
+              :if={versions = versions(entry)}
+              id={"versions-#{entry.id}"}
+              class="tabular ml-1 text-[12px] text-ink-3"
+            >
+              {versions}
+            </span>
           </:col>
           <:col :let={{_id, entry}} label="Desktop" class="w-[110px] whitespace-nowrap">
             <.desktop_os os={entry.os} />
@@ -119,15 +126,22 @@ defmodule NotepadWeb.Admin.ActivityLive do
 
   defp action_label(action), do: action |> String.replace("_", " ") |> String.capitalize()
 
+  # An update says from which version to which.
+  defp versions(%{action: action, details: %{"from" => from, "to" => to}})
+       when action in ~w(app_updated app_update_failed) and is_binary(from) and is_binary(to),
+       do: "#{from} → #{to}"
+
+  defp versions(_entry), do: nil
+
   defp action_color(action) do
     cond do
-      action in ~w(access_denied sign_in_failed note_delete user_deactivate recovery_key_failed) ->
+      action in ~w(access_denied sign_in_failed note_delete user_deactivate recovery_key_failed logs_refused app_update_failed) ->
         "red"
 
-      action in ~w(restore password_reset admin_recovery recovery_key_used recovery_key_sent) ->
+      action in ~w(restore password_reset admin_recovery recovery_key_used recovery_key_sent logs_opened) ->
         "yellow"
 
-      action in ~w(note_create note_import note_duplicate user_create user_activate setup registration_completed) ->
+      action in ~w(note_create note_import note_duplicate user_create user_activate setup registration_completed app_updated) ->
         "green"
 
       action in ~w(backup export note_update) ->

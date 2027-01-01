@@ -45,7 +45,7 @@ plainly permissive licence and are discussed in the README.
 | plug_crypto | 2.2.1 | Apache-2.0 |  |
 | postgrex | 0.23.1 | Apache-2.0 |  |
 | req | 0.7.5 | Apache-2.0 |  |
-| tailwind | 0.5.2 | MIT |  |
+| tailwind | 0.5.3 | MIT |  |
 | telemetry | 1.4.3 | Apache-2.0 |  |
 | telemetry_metrics | 1.2.0 | Apache-2.0 |  |
 | telemetry_poller | 1.3.0 | Apache-2.0 |  |
@@ -55,7 +55,7 @@ plainly permissive licence and are discussed in the README.
 
 ## Rust crates (desktop window, helper and PDF tool, Linux x86_64)
 
-501 packages, 5 to check.
+502 packages, 5 to check.
 
 | Package | Version | Licence | |
 |---|---|---|---|
@@ -165,6 +165,7 @@ plainly permissive licence and are discussed in the README.
 | dyn-clone | 1.0.20 | MIT OR Apache-2.0 |  |
 | ecb | 0.1.2 | MIT |  |
 | ecow | 0.2.6 | MIT OR Apache-2.0 |  |
+| ed25519-compact | 2.8.0 | MIT |  |
 | either | 1.19.0 | MIT OR Apache-2.0 |  |
 | elixirkit | 0.1.0 | Apache-2.0 (repository LICENSE) |  |
 | embed-resource | 3.0.12 | MIT |  |

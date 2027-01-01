@@ -69,7 +69,7 @@ defmodule NotepadWeb.PageControllerTest do
     end
 
     test "number their sections in order", %{conn: conn} do
-      for {path, count} <- [{~p"/terms", 14}, {~p"/privacy", 13}] do
+      for {path, count} <- [{~p"/terms", 14}, {~p"/privacy", 14}] do
         doc = conn |> get(path) |> html_response(200) |> LazyHTML.from_document()
         titles = doc |> LazyHTML.query(".doc-section h2") |> Enum.map(&LazyHTML.text/1)
 
@@ -127,6 +127,26 @@ defmodule NotepadWeb.PageControllerTest do
       # Accounts are switched off, never deleted.
       assert section.(~p"/privacy", "privacy-retention") =~ "switched off, but not deleted"
       assert section.(~p"/privacy", "privacy-rights") =~ "account switched off"
+    end
+
+    test "say when the internet is used, and what happens to drafts (0.8.0)", %{conn: conn} do
+      section = fn path, id ->
+        conn
+        |> get(path)
+        |> html_response(200)
+        |> LazyHTML.from_document()
+        |> LazyHTML.query("section##{id}")
+        |> LazyHTML.text()
+        |> String.replace(~r/\s+/, " ")
+      end
+
+      updates = section.(~p"/privacy", "privacy-updates")
+      assert updates =~ "never looks for updates by itself"
+      assert updates =~ "GitHub can then see the internet address of this computer"
+      assert updates =~ "sends no notes, names, usernames or registration details"
+
+      assert section.(~p"/privacy", "privacy-what") =~ "Drafts"
+      assert section.(~p"/terms", "terms-history") =~ "Drafts are deleted after 30 days"
     end
 
     test "speak to the reader as a customer, politely and in full sentences", %{conn: conn} do

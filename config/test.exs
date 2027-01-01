@@ -27,7 +27,10 @@ case System.get_env("NOTEPAD_DB", "sqlite") do
       pool: Ecto.Adapters.SQL.Sandbox
 end
 
-config :notepad, :data_dir, Path.expand("../tmp/test/data", __DIR__)
+# One for each test partition, as the database above.
+config :notepad,
+       :data_dir,
+       Path.expand("../tmp/test/data#{System.get_env("MIX_TEST_PARTITION")}", __DIR__)
 
 config :notepad,
   auto_backup_enabled: false,
@@ -39,6 +42,16 @@ config :notepad,
 config :notepad,
   registration_url: "http://registration.test",
   registration_req_options: [plug: {Req.Test, Notepad.Registration.Client}]
+
+# Nor is the place with the updates. The tests sign with a key of their own, which
+# they can make again (Notepad.UpdateFixtures).
+{test_update_key, _secret} =
+  :crypto.generate_key(:eddsa, :ed25519, :crypto.hash(:sha256, "OSNotepad test key"))
+
+config :notepad,
+  update_url: "https://updates.test/latest/",
+  update_req_options: [plug: {Req.Test, Notepad.Updates}],
+  update_key: Base.encode64(test_update_key)
 
 # Fast password hashing in tests only.
 config :bcrypt_elixir, :log_rounds, 4

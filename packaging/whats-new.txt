@@ -1,0 +1,8 @@
+# What "Check for updates" shows before someone updates to this version. The first
+# line is the version; then one line for each new thing, in plain words.
+# scripts/set-version.sh empties it for the next version.
+0.8.0
+- "Check for updates" in the menu under your name installs new versions of OSNotepad.
+- Text that was not saved is kept as a draft when OSNotepad or the computer stops.
+- OSNotepad opens again by itself after a crash.
+- The log can only be read with an OSNotepad Admin's username and password.

@@ -28,7 +28,7 @@ sudo apt install /tmp/osnotepad_{{VERSION}}_amd64.deb
 
 The first line puts the file where apt can read it.
 
-Open **OSNotepad** from the applications menu, or run `osnotepad` in a terminal. To update later, close OSNotepad and install the newer version the same way. Notes, users, history and backups are kept.
+Open **OSNotepad** from the applications menu, or run `osnotepad` in a terminal. To update from a version before 0.8.0, or without the internet, close OSNotepad and install the newer version the same way. Notes, users, history and backups are kept.
 
 Versions up to 0.5.0 were called "OSWORKS Notepad" (`osworks-notepad`). Installing this one replaces them and moves the notes across.
 
@@ -38,7 +38,7 @@ Versions up to 0.5.0 were called "OSWORKS Notepad" (`osworks-notepad`). Installi
 
 Run `osnotepad_{{VERSION}}_x64-setup.exe`. The installer is not yet code-signed, so Windows may show **"Windows protected your PC"**: choose **More info → Run anyway**.
 
-To update later, run the newer setup file. If OSNotepad is open, it asks once, then saves and closes it. Notes, users and backups are kept.
+To update from a version before 0.8.0, or without the internet, run the newer setup file. If OSNotepad is open, it asks once, then saves and closes it. Notes, users and backups are kept.
 
 From version 0.7.0, only OSNotepad and the PC's administrators can open the folder with the notes. When you update from an earlier version, everyone signs in once more.
 
@@ -48,9 +48,26 @@ Uninstalling in **Settings → Apps** closes OSNotepad and also deletes the note
 
 Open the `.pkg` file. The package is not yet signed with an Apple Developer ID, so the first time macOS says it cannot verify it: open **System Settings → Privacy & Security**, choose **Open Anyway**, then open the `.pkg` again.
 
-To update later, close OSNotepad for every user of the Mac, then open the newer `.pkg`. Notes, users and backups are kept. From version 0.7.0, only OSNotepad and the Mac's administrators can open the folder with the notes. When you update from an earlier version, everyone signs in once more.
+To update from a version before 0.8.0, or without the internet, close OSNotepad for every user of the Mac, then open the newer `.pkg`. Notes, users and backups are kept. From version 0.7.0, only OSNotepad and the Mac's administrators can open the folder with the notes. When you update from an earlier version, everyone signs in once more.
 
 To uninstall, run `sudo osnotepad uninstall` in Terminal. It asks first, then deletes the app with the notes, users and backups on that Mac. Dragging the app to the Bin leaves the data.
+
+### Updating from inside OSNotepad
+
+From version 0.8.0, Admins and Users find **Check for updates** in the menu under their name. OSNotepad looks for a new version only when you open it. **Update now** downloads the new version and asks for this computer's administrator password. OSNotepad then saves your note, closes, and opens again as the new version. You sign in again. If someone else has OSNotepad open on the same computer, it says so and changes nothing. Try again after they closed it.
+
+Version 0.8.0 itself has to be installed with the file below, like the versions before it.
+
+### After a crash
+
+From version 0.8.0, text that was not saved is kept as a draft, and OSNotepad opens again by itself. Sign in, and choose **Restore** or **Delete**. Up to about 2 seconds of typing can be lost. Only you see your drafts.
+
+### The error log asks for an Admin
+
+From version 0.8.0, the error log is encrypted. To read it you need the computer's administrator rights, and the username and password of an OSNotepad Admin:
+
+- Linux and macOS: run `sudo osnotepad logs` in a terminal (`--all` shows everything).
+- Windows: open **OSNotepad Logs** in the Start menu.
 
 ### New layout
 

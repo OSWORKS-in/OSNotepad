@@ -17,6 +17,8 @@ env:
   # The registration service's address, built into the app: the repository
   # variable NOTEPAD_REGISTRATION_URL (Settings → Secrets and variables → Actions).
   NOTEPAD_REGISTRATION_URL: ${{ vars.NOTEPAD_REGISTRATION_URL }}
+  # Where the built app looks for updates: the newest release of this repository.
+  NOTEPAD_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/
 
 jobs:
   installer:
@@ -90,7 +92,7 @@ jobs:
       # uses it as a second Windows user, who must not be able to open its data.
       - name: Test the installer
         shell: pwsh
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: ./scripts/test-windows-install.ps1
 
       - uses: actions/upload-artifact@v4

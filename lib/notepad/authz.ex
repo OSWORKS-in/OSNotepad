@@ -18,6 +18,7 @@ defmodule Notepad.Authz do
   | `:export_notes`                | all   | own notes            |
   | `:change_own_password`         | yes   | yes                  |
   | `:change_own_profile`          | yes   | yes                  |
+  | `:update_app`                  | yes   | yes                  |
 
   Deactivated users are refused everything.
   """
@@ -39,7 +40,8 @@ defmodule Notepad.Authz do
     :create_note,
     :export_notes,
     :change_own_password,
-    :change_own_profile
+    :change_own_profile,
+    :update_app
   ]
 
   @doc "Returns true if `actor` may perform `action` on `resource`."

@@ -704,6 +704,20 @@
     color: var(--color-neg);
   }
 
+  /* A long task that says how far it is. */
+  .progress {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--color-line-soft);
+    overflow: hidden;
+  }
+
+  .progress span {
+    display: block;
+    height: 100%;
+    background: var(--color-brand);
+  }
+
   .acct-photo-progress {
     position: absolute;
     right: 14px;
@@ -1395,6 +1409,18 @@
   .reg-banner strong {
     color: var(--color-ink);
     font-weight: 600;
+  }
+
+  /* Text that was not saved (a draft): its first words, in grey. */
+  .draft-words {
+    margin-left: 6px;
+    color: var(--color-ink-3);
+  }
+
+  .draft-count {
+    flex-shrink: 0;
+    font-size: 12px;
+    color: var(--color-ink-3);
   }
 
   @media (max-width: 899.98px) {

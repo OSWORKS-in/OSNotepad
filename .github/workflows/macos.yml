@@ -28,6 +28,8 @@ env:
   # The registration service's address, built into the app: the repository
   # variable NOTEPAD_REGISTRATION_URL (Settings → Secrets and variables → Actions).
   NOTEPAD_REGISTRATION_URL: ${{ vars.NOTEPAD_REGISTRATION_URL }}
+  # Where the built app looks for updates: the newest release of this repository.
+  NOTEPAD_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/
 
 jobs:
   installer:
@@ -84,10 +86,10 @@ jobs:
       - name: Build the installer
         run: scripts/build-macos.sh
 
-      # Opens the installed app on this Mac and stops its backend: OSNotepad must
-      # start it again.
+      # Opens the installed app on this Mac, stops its backend and then its window:
+      # OSNotepad must start them again. Then installs an update.
       - name: Test the installer
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: scripts/test-macos-install.sh
 
       - uses: actions/upload-artifact@v4

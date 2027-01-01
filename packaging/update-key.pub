@@ -1,0 +1,4 @@
+# The public half of the key that signs OSNotepad's updates (Ed25519, base64).
+# It is built into the app, which installs only what this key has signed.
+# scripts/make-update-key.sh writes it, and docs/releasing.md explains the key.
+# Without a key below, the app says that updating is not set up.

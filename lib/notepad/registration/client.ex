@@ -1,8 +1,9 @@
 defmodule Notepad.Registration.Client do
   @moduledoc """
-  Talks to the OSWORKS registration service, the app's only network use
-  (change request B and C, SV-01 to SV-07). One function per call of the API;
-  see `docs/registration-api.md`.
+  Talks to the OSWORKS registration service (change request B and C, SV-01 to
+  SV-07). The app uses the network only for this and for updates
+  (`Notepad.Updates`). One function per call of the API; see
+  `docs/registration-api.md`.
 
   Every result is plain: `:ok` or `{:ok, map}`, or an error the screens can
   explain. A connection that fails is `{:error, :offline}` (CR-B7). Bodies,

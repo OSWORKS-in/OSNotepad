@@ -21,7 +21,8 @@ defmodule Notepad.Backup do
   all data in one transaction. If anything fails, nothing changes. Everyone is
   signed out afterwards.
 
-  Sessions and failed sign-in counters are not backed up. Images and profile
+  Sessions, failed sign-in counters and drafts are not backed up, and a restore
+  deletes them. Images and profile
   photos are stored in the file as base64 text. The registration is not in the
   file either: it belongs to this computer, and a restore keeps it when the
   Admin who registered is in the backup (`Notepad.Registration.put_back/1`).
@@ -37,7 +38,7 @@ defmodule Notepad.Backup do
   alias Notepad.Accounts.{LoginAttempt, Photo, Session, User}
   alias Notepad.Audit.Entry
   alias Notepad.Backup.Crypt
-  alias Notepad.Notes.{Asset, Mark, Note, Version}
+  alias Notepad.Notes.{Asset, Draft, Mark, Note, Version}
 
   # The first line of every backup file. Unchanged since the first release,
   # so older backups still restore.
@@ -582,6 +583,7 @@ defmodule Notepad.Backup do
         Repo.delete_all(Entry)
         Repo.delete_all(Asset)
         Repo.delete_all(Mark)
+        Repo.delete_all(Draft)
         Repo.delete_all(Version)
         Repo.delete_all(Note)
         Repo.delete_all(Photo)

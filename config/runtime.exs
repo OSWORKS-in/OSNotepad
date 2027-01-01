@@ -40,10 +40,15 @@ if token = System.get_env("NOTEPAD_LAUNCH_TOKEN") do
 end
 
 if config_env() == :prod do
-  # The address built in from .env can be replaced when the app starts, e.g. to
-  # try it against a service running on this computer.
+  # The addresses built in from .env can be replaced when the app starts, e.g. to
+  # try it against a service running on this computer. An update still needs the
+  # right signature.
   if url = System.get_env("NOTEPAD_REGISTRATION_URL") do
     config :notepad, :registration_url, url
+  end
+
+  if url = System.get_env("NOTEPAD_UPDATE_URL") do
+    config :notepad, :update_url, url
   end
 
   # The installed app only serves the desktop window. Without a launch token no
@@ -93,27 +98,10 @@ if config_env() == :prod do
         pool_size: String.to_integer(System.get_env("POOL_SIZE", "10"))
   end
 
-  # Warnings and errors (a save that failed, and why) go to a small log file, so
-  # there is something to read when a problem is reported. At most 3 files of
-  # 1 MB; it never holds the text of a note. It is in the data folder, the only
+  # Warnings and errors go to an encrypted log, so there is something to read when
+  # a problem is reported (Notepad.LogFile). It is in the data folder, the only
   # place where the backend can always write: one log for the computer.
-  log_dir = System.get_env("NOTEPAD_LOG_DIR", Path.join(data_dir, "logs"))
-
-  if File.mkdir_p(log_dir) == :ok do
-    config :notepad, :logger, [
-      {:handler, :notepad_file, :logger_std_h,
-       %{
-         level: :warning,
-         config: %{
-           file: String.to_charlist(Path.join(log_dir, "notepad.log")),
-           max_no_bytes: 1_000_000,
-           max_no_files: 3,
-           compress_on_rotate: false
-         },
-         formatter: Logger.Formatter.new(format: "$date $time [$level] $message\n")
-       }}
-    ]
-  end
+  config :notepad, :log_dir, System.get_env("NOTEPAD_LOG_DIR", Path.join(data_dir, "logs"))
 
   # The secret is generated at install time (NFR-09): by the package's postinst
   # on Linux, by the installer's hook (packaging/windows/hooks.nsh) on Windows,

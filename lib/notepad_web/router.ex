@@ -72,6 +72,7 @@ defmodule NotepadWeb.Router do
       live "/notes/new", NotesLive, :new
       live "/notes/:id", NotesLive, :edit
       live "/account", AccountLive, :index
+      live "/updates", UpdatesLive, :index
       live "/admin/users", Admin.UsersLive, :index
       live "/admin/activity", Admin.ActivityLive, :index
       live "/admin/backup", Admin.BackupLive, :index

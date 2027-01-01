@@ -42,6 +42,7 @@ defmodule NotepadWeb.Layouts do
     doc: "the signed-in Admin is registered and can recover with a key (a tick by the name)"
 
   slot :actions, doc: "the page's own buttons, in the top bar before the account"
+  slot :notice, doc: "a line of the page's own under the top bar"
   slot :inner_block, required: true
 
   def app(assigns) do
@@ -153,6 +154,17 @@ defmodule NotepadWeb.Layouts do
               >
                 <.icon name="hero-user-circle-mini" class="size-4 text-ink-3" /> Account
               </.link>
+              <.link
+                navigate={~p"/updates?check=now"}
+                id="nav-updates"
+                class="menu-pop-item"
+                role="menuitem"
+                aria-current={@active == :updates && "page"}
+                phx-keydown={leave_menu("account-menu")}
+                phx-key="Escape"
+              >
+                <.icon name="hero-arrow-path-mini" class="size-4 text-ink-3" /> Check for updates
+              </.link>
               <button
                 type="button"
                 id="sign-out"
@@ -219,6 +231,8 @@ defmodule NotepadWeb.Layouts do
           Hide for 30 days
         </.button>
       </div>
+
+      {render_slot(@notice)}
 
       <main id="main" class="panel">
         <h1 id="page-title" class="sr-only">{@title}</h1>
