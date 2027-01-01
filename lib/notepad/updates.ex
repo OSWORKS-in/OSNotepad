@@ -47,12 +47,21 @@ defmodule Notepad.Updates do
           notes: [String.t()],
           size: non_neg_integer(),
           percent: 0..100,
-          problem: problem() | nil
+          problem: problem() | nil,
+          checked_at: DateTime.t() | nil
         }
 
   @type notice :: {:updated, String.t()} | :failed
 
-  @start %{status: :idle, version: nil, notes: [], size: 0, percent: 0, problem: nil}
+  @start %{
+    status: :idle,
+    version: nil,
+    notes: [],
+    size: 0,
+    percent: 0,
+    problem: nil,
+    checked_at: nil
+  }
 
   @doc false
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -70,15 +79,15 @@ defmodule Notepad.Updates do
   def subscribe, do: Phoenix.PubSub.subscribe(Notepad.PubSub, @topic)
 
   @doc "Looks for a new version."
-  @spec check(Notepad.Accounts.User.t()) :: :ok | {:error, :forbidden}
+  @spec check(Notepad.Accounts.User.t()) :: :ok | {:error, :forbidden | :not_running}
   def check(user), do: allowed(user, :check)
 
   @doc "Downloads the version that was found, and installs it."
-  @spec install(Notepad.Accounts.User.t()) :: :ok | {:error, :forbidden}
+  @spec install(Notepad.Accounts.User.t()) :: :ok | {:error, :forbidden | :not_running}
   def install(user), do: allowed(user, {:install, %{id: user.id, username: user.username}})
 
   @doc "Stops the download."
-  @spec cancel(Notepad.Accounts.User.t()) :: :ok | {:error, :forbidden}
+  @spec cancel(Notepad.Accounts.User.t()) :: :ok | {:error, :forbidden | :not_running}
   def cancel(user), do: allowed(user, :cancel)
 
   @doc "What the sign-in page tells about the last update, until someone signs in."
@@ -90,7 +99,7 @@ defmodule Notepad.Updates do
   def seen, do: call(:seen, :ok)
 
   defp allowed(user, request) do
-    with :ok <- Authz.authorize(user, :update_app), do: call(request, :ok)
+    with :ok <- Authz.authorize(user, :update_app), do: call(request, {:error, :not_running})
   end
 
   # The app works as usual without this process.
@@ -128,9 +137,7 @@ defmodule Notepad.Updates do
   def handle_call(:check, _from, %{shown: %{status: status}} = data)
       when status in [:idle, :newest, :available, :manual] do
     data = forget(data)
-
-    {:reply, :ok,
-     data |> run(&Download.manifest/0, :check) |> show(%{@start | status: :checking})}
+    {:reply, :ok, data |> run(&look/0, :check) |> show(%{@start | status: :checking})}
   end
 
   def handle_call({:install, by}, _from, %{shown: %{status: :available}} = data) do
@@ -191,20 +198,31 @@ defmodule Notepad.Updates do
   defp run(data, work, kind),
     do: %{data | task: {Task.Supervisor.async_nolink(Notepad.TaskSupervisor, work), kind}}
 
+  # An answer can come at once, above all when there is no connection. Then the page would
+  # change too fast to see that anything happened.
+  defp look do
+    ends = System.monotonic_time(:millisecond) + Application.fetch_env!(:notepad, :update_look_ms)
+    result = Download.manifest()
+    Process.sleep(max(0, ends - System.monotonic_time(:millisecond)))
+    result
+  end
+
   defp done(:check, {:ok, manifest, bytes, signature}, data) do
     if Manifest.newer?(manifest.version, running_version()) do
       show(%{data | found: {manifest, bytes, signature}}, %{
         status: :available,
         version: manifest.version,
         notes: manifest.notes,
-        size: manifest.size
+        size: manifest.size,
+        checked_at: DateTime.utc_now()
       })
     else
-      show(data, %{status: :newest})
+      show(data, %{status: :newest, checked_at: DateTime.utc_now()})
     end
   end
 
-  defp done(:check, {:error, problem}, data), do: show(data, %{status: :idle, problem: problem})
+  defp done(:check, {:error, problem}, data),
+    do: show(data, %{status: :idle, problem: problem, checked_at: DateTime.utc_now()})
 
   defp done(:install, :ok, %{window?: false} = data),
     do: show(data, %{status: :available, problem: :no_window})

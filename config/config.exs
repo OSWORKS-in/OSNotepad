@@ -87,7 +87,9 @@ config :notepad,
 # that holds osnotepad-update.json (Notepad.Updates).
 config :notepad,
   update_url: System.get_env("NOTEPAD_UPDATE_URL"),
-  update_req_options: []
+  update_req_options: [],
+  # How long "Looking for a new version…" stays at least, so that people see it.
+  update_look_ms: 1_000
 
 # Configure the endpoint
 config :notepad, NotepadWeb.Endpoint,

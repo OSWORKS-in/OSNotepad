@@ -12,7 +12,15 @@ defmodule Notepad.Updates.Download do
   @max_signature 1024
   @max_hops 5
 
-  @type problem :: :not_set_up | :offline | :service | :invalid | :no_file | :damaged | :disk
+  @type problem ::
+          :not_set_up
+          | :nothing_yet
+          | :offline
+          | :service
+          | :invalid
+          | :no_file
+          | :damaged
+          | :disk
 
   @doc "The signed description of the newest release, as the two files and as read."
   @spec manifest() :: {:ok, Manifest.t(), binary(), binary()} | {:error, problem()}
@@ -111,12 +119,20 @@ defmodule Notepad.Updates.Download do
   defp get(name, max, acc, fun) do
     case Application.get_env(:notepad, :update_url) do
       "https://" <> _ = base ->
-        follow(String.trim_trailing(base, "/") <> "/" <> name, max, acc, fun, @max_hops)
+        (String.trim_trailing(base, "/") <> "/" <> name)
+        |> follow(max, acc, fun, @max_hops)
+        |> missing(name)
 
       _ ->
         {:error, :not_set_up}
     end
   end
+
+  # The newest release was made without an update, or there is no release yet. When only
+  # another file is missing, the release is not complete.
+  defp missing({:error, :missing}, @manifest), do: {:error, :nothing_yet}
+  defp missing({:error, :missing}, _name), do: {:error, :service}
+  defp missing(result, _name), do: result
 
   defp follow("https://" <> _ = url, max, acc, fun, hops) when hops > 0 do
     options =
@@ -147,6 +163,9 @@ defmodule Notepad.Updates.Download do
           [] ->
             {:error, :service}
         end
+
+      {:ok, %Req.Response{status: 404}} ->
+        {:error, :missing}
 
       {:ok, _response} ->
         {:error, :service}
